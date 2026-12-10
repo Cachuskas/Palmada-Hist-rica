@@ -1,0 +1,65 @@
+name: Acciones - noticias y entradas
+
+on:
+  schedule:
+    # Hora UTC. Se programan las dos opciones (horario de invierno y de verano de EE. UU.)
+    # y el script solo actua en su ventana de Nueva York, asi que siempre cae a la hora buena.
+    - cron: "10 13,14 * * 1-5"      # noticias antes de la apertura (9:10 Nueva York = 15:10 Madrid)
+    - cron: "15 14,15,16 * * 1-5"   # veredicto de entrada (10:15 y 11:15 Nueva York = 16:15 y 17:15 Madrid)
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "Que lanzar a mano"
+        type: choice
+        options: [entrada, noticias, prueba]
+        default: entrada
+
+permissions:
+  contents: write
+
+concurrency:
+  group: acciones-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Noticias o veredicto
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          MODO="${{ inputs.modo }}"
+          if [ -z "$MODO" ]; then
+            if [ "${{ github.event.schedule }}" = "10 13,14 * * 1-5" ]; then MODO=noticias; else MODO=entrada; fi
+            FORCE=""
+          else
+            FORCE="--force"
+          fi
+          echo "Modo: $MODO"
+          if [ "$MODO" = "prueba" ]; then
+            python news_alert.py --test
+          elif [ "$MODO" = "noticias" ]; then
+            python acciones/news_brief.py $FORCE
+          else
+            python acciones/orb_alert.py $FORCE
+          fi
+      - name: Guardar el registro
+        if: always()
+        run: |
+          git config user.name "acciones-bot"
+          git config user.email "acciones-bot@users.noreply.github.com"
+          if [ -f orb_signals.csv ]; then git add orb_signals.csv; fi
+          if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
+          git commit -m "veredictos $(date -u +%Y-%m-%d_%H:%M)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exit 1
