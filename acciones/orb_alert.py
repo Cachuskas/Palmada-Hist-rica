@@ -63,8 +63,11 @@ def main():
     code, scan, err = tg.tool("scan", "orb", "--symbols", ",".join(tg.WATCHLIST), "--json", "--no-write", "--quiet",
                            *(["--at", a.at] if a.at else []))
     if scan is None:
-        if "closed" in err or "No session" in err:
+        if "closed" in err or "No session" in err or "expired" in err or "after 15:30" in err:
             print(err)
+            if a.force:   # lanzado a mano: avisar igualmente de por que no hay veredicto
+                tg.send("📈 %s · Veredicto de entrada\nAhora no hay veredicto: la ventana de entradas ya pasó o el "
+                        "mercado está cerrado. El aviso automático llega a las 16:15 y 17:15 de Madrid." % hora)
             return
         tg.send("⚠️ %s Escaneo de acciones: sin datos.\n%s" % (hora, err[:300]))
         sys.exit(1)
