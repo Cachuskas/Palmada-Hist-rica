@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""
+AVISOS A TELEGRAM para el bot simulado (paper_bot.py). NO opera ni usa claves de Binance.
+
+Hace una pasada de paper_bot.py y te manda al movil por Telegram:
+  - cada SEÑAL NUEVA (la vela H4 que acaba de cerrar ha dado señal de entrada),
+  - cada operacion simulada que se CIERRA (stop, objetivo o tiempo) con su resultado en R,
+  - un RESUMEN diario (sirve tambien para saber que el bot sigue vivo).
+Nunca manda dos veces el mismo aviso (lo apunta en alert_state.json). Si Telegram falla, reintenta en la siguiente pasada.
+
+Variables de entorno: TELEGRAM_TOKEN (el que da @BotFather) y TELEGRAM_CHAT_ID (tu identificador).
+Sin ellas, solo escribe los mensajes en pantalla.
+
+Uso:
+  python paper_alert.py                  # una pasada y avisos
+  python paper_alert.py --test           # manda un mensaje de prueba
+  python paper_alert.py --summary-hour 8 # manda el resumen diario si la hora UTC actual es las 8 (por defecto 8; -1 = nunca)
+"""
+import argparse
+import json
+import os
+import sys
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+
+import paper_bot as pb
+
+STATE = "alert_state.json"
+
+
+def send(text):
+    """Manda un mensaje a Telegram. Devuelve True si se envio (o si no hay Telegram configurado: solo se imprime)."""
+    print(text + "\n")
+    token, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        return True
+    try:
+        for i in range(0, len(text), 3800):
+            data = urllib.parse.urlencode({"chat_id": chat, "text": text[i:i + 3800], "disable_web_page_preview": "true"}).encode()
+            with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data), timeout=30) as r:
+                if r.status != 200:
+                    raise RuntimeError(f"HTTP {r.status}")
+        return True
+    except Exception as ex:                       # noqa: BLE001
+        print(f"  (no pude enviar a Telegram: {str(ex)[:100]})")
+        return False
+
+
+def price(x):
+    return f"{x:,.2f}" if x >= 1 else f"{x:.5f}"
+
+
+def signal_msg(p):
+    side = "LARGO (compra)" if p["dir"] == 1 else "CORTO (venta)"
+    ref, dist, d = p["ref_price"], p["stop_dist"], p["dir"]
+    sl, tp = ref - d * dist, ref + d * p["rr"] * dist
+    return (f"SEÑAL {p['activo']} · {p['estrategia'].split()[0]}\n{side}\n"
+            f"Referencia ~{price(ref)} (la entrada simulada es la apertura de la vela que acaba de empezar)\n"
+            f"Stop ~{price(sl)}  |  Objetivo ~{price(tp)}  (RR {p['rr']:g}:1)\n{p['estrategia']}")
+
+
+def close_msg(r):
+    why = {"stop": "STOP", "objetivo": "OBJETIVO", "tiempo": "TIEMPO (8 dias)"}.get(r.motivo, r.motivo)
+    return (f"CIERRE {r.activo} · {r.estrategia.split()[0]}\n{r.lado} cerrado por {why}\n"
+            f"Entrada {price(r.entry)} → salida {price(r.exit_price)}\nResultado: {r.R:+.2f} R (con costes simulados)")
+
+
+def daily_summary(df, pend, last_bar, paper_start):
+    cl = df[df.status == "cerrada"] if len(df) else df
+    ab = df[df.status == "abierta"] if len(df) else df
+    lines = [f"RESUMEN DIARIO · {datetime.now(timezone.utc):%d-%m %H:%M} UTC",
+             f"Simulado desde {paper_start:%d-%m-%Y}. Ultima vela H4 cerrada: {last_bar:%d-%m %H:%M} UTC.",
+             f"Operaciones cerradas: {len(cl)} | abiertas: {len(ab)} | señales nuevas: {len(pend)}"]
+    if len(cl):
+        lines.append(f"R medio de las cerradas: {cl.R.mean():+.2f} | aciertos: {100 * (cl.R > 0).mean():.0f}%")
+        for name, *_ in pb.STRATS:
+            c = cl[cl.estrategia == name]
+            if len(c):
+                lines.append(f"  {name.split()[0]}: {len(c)} cerradas, {c.R.mean():+.2f} R medio")
+    for _, r in ab.sort_values("entry_bar").iterrows():
+        lines.append(f"ABIERTA {r.activo} {r.estrategia.split()[0]} {r.lado}: entrada {price(r.entry)}, ahora {r.R:+.2f} R")
+    if len(cl) < 150:
+        lines.append("Con tan pocas operaciones no se puede concluir si gana o pierde.")
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--test", action="store_true", help="manda un mensaje de prueba y sale")
+    ap.add_argument("--summary-hour", type=int, default=8, help="hora UTC a la que mandar el resumen diario (def. 8; -1 = nunca)")
+    a = ap.parse_args()
+    if a.test:
+        sys.exit(0 if send("Prueba: el bot de avisos funciona. Recibiras aqui las señales y los cierres.") else 1)
+
+    cfg = pb.load_config()
+    paper_start = pd.Timestamp(cfg["paper_start_ms"], unit="ms", tz="UTC")
+    df, pend, last_bar = pb.run_once(cfg, quiet=True)
+    first_run = not os.path.exists(STATE)
+    st = json.load(open(STATE)) if not first_run else {"sent": []}
+    sent = set(st["sent"])
+    cl = df[df.status == "cerrada"] if len(df) else df
+    ev = []                                       # (clave, mensaje)
+    for p in pend:
+        ev.append((f"sig|{p['estrategia']}|{p['activo']}|{p['signal_bar']}", signal_msg(p)))
+    for r in cl.sort_values("exit_bar").itertuples() if len(cl) else []:
+        ev.append((f"close|{r.estrategia}|{r.activo}|{r.entry_bar}", close_msg(r)))
+    if first_run:                                 # no inundar con el pasado: lo ya cerrado se da por avisado
+        for k, _ in ev:
+            if k.startswith("close|"):
+                sent.add(k)
+        send(f"Avisos activados. Simulado desde {paper_start:%d-%m-%Y %H:%M} UTC con 5 estrategias en BTC, ETH y SOL (velas H4). "
+             "Te avisare de cada señal, de cada cierre y mandare un resumen diario.")
+    new = [(k, m) for k, m in ev if k not in sent]
+    for k, m in new:
+        if send(m):
+            sent.add(k)
+    now = datetime.now(timezone.utc)
+    daily_key = f"daily|{now:%Y-%m-%d}"
+    if a.summary_hour >= 0 and now.hour == a.summary_hour and daily_key not in sent:
+        if send(daily_summary(df, pend, last_bar, paper_start)):
+            sent.add(daily_key)
+    keep = sorted(sent)[-3000:]                   # el archivo no crece sin limite
+    json.dump({"sent": keep}, open(STATE, "w"))
+    print(f"Pasada completada: {len(new)} avisos nuevos, {len(cl)} operaciones cerradas, {len(pend)} señales nuevas.")
+
+
+if __name__ == "__main__":
+    main()
