@@ -59,7 +59,7 @@ def now_ms():
 # ------------------------------------------------------------------ datos
 def _exchange(mode):
     import ccxt
-    ex = ccxt.binance()
+    ex = ccxt.binance({"options": {"fetchMarkets": {"types": ["spot"]}}})  # solo spot: futuros (fapi/dapi) estan bloqueados desde EE. UU.
     if mode == "vision":                           # espejo publico de datos de Binance (sin claves); util si api.binance.com esta bloqueada
         ex.urls["api"]["public"] = "https://data-api.binance.vision/api/v3"
     return ex
