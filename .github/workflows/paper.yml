@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "7 0,4,8,12,16,20 * * *"   # 7 minutos despues de cada cierre de vela H4 (hora UTC)
   workflow_dispatch:                    # permite lanzarlo a mano desde la pestaña Actions
+    inputs:
+      prueba:
+        description: "Solo mandar un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,12 +32,19 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python paper_alert.py
+        run: |
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python paper_alert.py --test
+          else
+            python paper_alert.py
+          fi
       - name: Guardar el estado
         run: |
           git config user.name "paper-bot"
           git config user.email "paper-bot@users.noreply.github.com"
-          git add paper_config.json alert_state.json paper_trades.csv 2>/dev/null || true
+          for f in paper_config.json alert_state.json paper_trades.csv; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
           git commit -m "estado $(date -u +%Y-%m-%d_%H:%M)" || echo "sin cambios"
           git pull --rebase || true
           git push
