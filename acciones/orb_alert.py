@@ -55,9 +55,17 @@ def main():
     if closed:
         print("Mercado cerrado (%s): no se envia nada." % closed)
         return
-    if not a.force and not (10 <= ny.hour <= 11):
-        print("Fuera de la ventana (son las %s en Nueva York): no se envia nada." % ny.strftime("%H:%M"))
-        return
+    # Dos avisos al dia: 9:50-10:59 y 11:00-12:30 de Nueva York (15:50-16:59 y 17:00-18:30 Madrid).
+    # Ventanas amplias porque GitHub retrasa las tareas; cada una se manda una sola vez.
+    mins = ny.hour * 60 + ny.minute
+    slot = "orb1" if mins < 11 * 60 else "orb2"
+    if not a.force:
+        if not (9 * 60 + 50 <= mins <= 12 * 60 + 30):
+            print("Fuera de la ventana (son las %s en Nueva York): no se envia nada." % ny.strftime("%H:%M"))
+            return
+        if tg.done_today(slot, ny.date()):
+            print("El aviso %s de hoy ya se mando." % slot)
+            return
 
     # 1. Escaneo de rupturas sobre la lista
     code, scan, err = tg.tool("scan", "orb", "--symbols", ",".join(tg.WATCHLIST), "--json", "--no-write", "--quiet",
@@ -164,6 +172,8 @@ def main():
         rows.append(["-", "NO", "", "", "", "", "", "", "", ""])
     log(ny, rows)
     ok = tg.send(head + "\n\n" + "\n".join(lines))
+    if ok and not a.force:
+        tg.mark_done(slot, ny.date())
     sys.exit(0 if ok else 1)
 
 

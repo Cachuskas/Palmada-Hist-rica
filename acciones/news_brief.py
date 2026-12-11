@@ -39,9 +39,15 @@ def main():
         print("Mercado cerrado (%s): no se envia nada." % closed)
         return
     mins = ny.hour * 60 + ny.minute
-    if not a.force and not (8 * 60 + 55 <= mins <= 9 * 60 + 50):
-        print("Fuera de la ventana (son las %s en Nueva York): no se envia nada." % ny.strftime("%H:%M"))
-        return
+    # Ventana amplia (8:30-11:30 Nueva York = 14:30-17:30 Madrid) porque GitHub retrasa las tareas;
+    # se manda una sola vez al dia.
+    if not a.force:
+        if not (8 * 60 + 30 <= mins <= 11 * 60 + 30):
+            print("Fuera de la ventana (son las %s en Nueva York): no se envia nada." % ny.strftime("%H:%M"))
+            return
+        if tg.done_today("brief", ny.date()):
+            print("El resumen de hoy ya se mando.")
+            return
 
     code, d, err = tg.tool("news", "--tickers", *tg.WATCHLIST, "--hours", "16", "--no-sec", "--dry-run",
                            "--move-pct", str(MIN_MOVE), "--json")
@@ -65,7 +71,8 @@ def main():
         return good[0] if good else None
 
     movers = sorted([m for m in moves.values() if abs(m["pct"]) >= MIN_MOVE], key=lambda m: -abs(m["pct"]))
-    lines = ["📰 %s · Noticias antes de la apertura (abre a las %s)" % (hora, tg.ny_to_madrid("09:30")), ""]
+    titulo = "Noticias antes de la apertura" if mins < 9 * 60 + 30 else "Noticias del día (la bolsa ya ha abierto)"
+    lines = ["📰 %s · %s (abre a las %s)" % (hora, titulo, tg.ny_to_madrid("09:30")), ""]
     if not movers:
         lines.append("Nada relevante: ninguna de las %d acciones se mueve más de un %d %% antes de abrir." % (
             len(tg.WATCHLIST), MIN_MOVE))
@@ -85,6 +92,8 @@ def main():
             lines += ["", "👀 Qué vigilar en la apertura (se mueven por una noticia suya): %s." % ", ".join(withnews)]
     lines += ["", "La flecha es la reacción hasta ahora, no una predicción. No es asesoramiento financiero."]
     ok = tg.send("\n".join(lines))
+    if ok and not a.force:
+        tg.mark_done("brief", ny.date())
     sys.exit(0 if ok else 1)
 
 

@@ -87,6 +87,29 @@ def madrid_now():
     return (utc + timedelta(hours=madrid_offset(utc))).strftime("%H:%M")
 
 
+STATE = os.path.join(os.path.dirname(HERE), "acciones_state.json")
+
+
+def done_today(key, day):
+    """True si el aviso 'key' ya se mando hoy (evita duplicados cuando GitHub lanza dos veces)."""
+    try:
+        st = json.load(open(STATE))
+    except (OSError, ValueError):
+        return False
+    return st.get("date") == day.isoformat() and key in st.get("done", [])
+
+
+def mark_done(key, day):
+    try:
+        st = json.load(open(STATE))
+    except (OSError, ValueError):
+        st = {}
+    if st.get("date") != day.isoformat():
+        st = {"date": day.isoformat(), "done": []}
+    st["done"].append(key)
+    json.dump(st, open(STATE, "w"))
+
+
 def trading_day_name(day):
     """None si la bolsa abre ese dia; si no, el motivo."""
     sys.path.insert(0, TOOLS)
