@@ -120,7 +120,7 @@ def main():
             sent.add(k)
     now = datetime.now(timezone.utc)
     daily_key = f"daily|{now:%Y-%m-%d}"
-    if a.summary_hour >= 0 and now.hour == a.summary_hour and daily_key not in sent:
+    if a.summary_hour >= 0 and now.hour >= a.summary_hour and daily_key not in sent:   # >=: GitHub a veces retrasa la ejecucion mas de una hora
         if send(daily_summary(df, pend, last_bar, paper_start)):
             sent.add(daily_key)
     keep = sorted(sent)[-3000:]                   # el archivo no crece sin limite
