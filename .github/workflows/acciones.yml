@@ -4,8 +4,11 @@ on:
   schedule:
     # Hora UTC. Se programan las dos opciones (horario de invierno y de verano de EE. UU.)
     # y el script solo actua en su ventana de Nueva York, asi que siempre cae a la hora buena.
+    # Varias horas de reserva: GitHub retrasa o se salta tareas. Cada aviso se manda una sola vez al dia.
     - cron: "10 13,14 * * 1-5"      # noticias antes de la apertura (9:10 Nueva York = 15:10 Madrid)
+    - cron: "40 13,14 * * 1-5"      # reserva del resumen de noticias
     - cron: "15 14,15,16 * * 1-5"   # veredicto de entrada (10:15 y 11:15 Nueva York = 16:15 y 17:15 Madrid)
+    - cron: "45 14,15,16 * * 1-5"   # reserva del veredicto
   workflow_dispatch:
     inputs:
       modo:
@@ -37,7 +40,10 @@ jobs:
         run: |
           MODO="${{ inputs.modo }}"
           if [ -z "$MODO" ]; then
-            if [ "${{ github.event.schedule }}" = "10 13,14 * * 1-5" ]; then MODO=noticias; else MODO=entrada; fi
+            case "${{ github.event.schedule }}" in
+              "10 13,14 * * 1-5"|"40 13,14 * * 1-5") MODO=noticias ;;
+              *) MODO=entrada ;;
+            esac
             FORCE=""
           else
             FORCE="--force"
@@ -55,7 +61,9 @@ jobs:
         run: |
           git config user.name "acciones-bot"
           git config user.email "acciones-bot@users.noreply.github.com"
-          if [ -f orb_signals.csv ]; then git add orb_signals.csv; fi
+          for f in orb_signals.csv acciones_state.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
           if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
           git commit -m "veredictos $(date -u +%Y-%m-%d_%H:%M)"
           for i in 1 2 3; do
