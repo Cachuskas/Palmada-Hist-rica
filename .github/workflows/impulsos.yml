@@ -1,10 +1,11 @@
-name: Bot impulsos diario + oro (simulado)
+name: Bot diario - indices, oro y cripto (simulado)
 
 on:
   schedule:
     - cron: "47 21 * * 1-5"   # despues del cierre de la bolsa (16:00 Nueva York = 22:00 Madrid en invierno)
     - cron: "17 22 * * 1-5"   # despues del cierre del oro (17:00 Nueva York = 23:00 Madrid en invierno)
-    - cron: "47 5 * * 2-6"    # reserva por la manana por si GitHub se salta la de la noche (no repite avisos)
+    - cron: "17 0 * * *"      # despues del cierre diario de la cripto (00:00 UTC = 01:00 Madrid), tambien fines de semana
+    - cron: "47 5 * * *"      # reserva por la manana por si GitHub se salta alguna (no repite avisos)
   workflow_dispatch:
     inputs:
       prueba:
@@ -53,4 +54,3 @@ jobs:
             sleep 5
           done
           exit 1
-
