@@ -1,5 +1,6 @@
 """
 Bot SIMULADO de "impulsos dominantes" en velas DIARIAS: Nasdaq 100, S&P 500, Dow Jones y Russell 2000 -> Telegram.
+Incluye ademas el ORO con el metodo completo de Kevin Furest (RSI 21 + cajita del 50 %, TP 3:1): ver gold_setups().
 
 Es la estrategia de Kevin Furest en la version codificada que mejor resultado dio en las pruebas:
   1. Puntos de giro (fractales de 3 velas a cada lado).
@@ -47,7 +48,7 @@ CLOSE_AFTER = pd.Timedelta(hours=6, minutes=35)   # la vela diaria (marcada a la
 
 
 # ------------------------------------------------------------------ datos
-def fetch(symbol):
+def _fetch_raw(symbol):
     last = None
     for host in ("query2", "query1"):
         try:
@@ -64,7 +65,11 @@ def fetch(symbol):
     q = r["indicators"]["quote"][0]
     d = pd.DataFrame({"open": q["open"], "high": q["high"], "low": q["low"], "close": q["close"]},
                      index=pd.to_datetime(r["timestamp"], unit="s", utc=True)).dropna()
-    d = d[~d.index.duplicated()].sort_index()
+    return d[~d.index.duplicated()].sort_index()
+
+
+def fetch(symbol):
+    d = _fetch_raw(symbol)
     return d[d.index + CLOSE_AFTER <= pd.Timestamp.now(tz="UTC")]     # solo velas cerradas
 
 
@@ -167,6 +172,155 @@ def setups(d):
     return out
 
 
+# ------------------------------------------------------------------ ORO: metodo de Kevin Furest (RSI 21 + cajita del 50 %)
+# Probado en velas diarias del oro (futuro GC=F) desde 2000, sin mirar datos futuros:
+#   70 operaciones, 43 % de acierto, +0,33 R de media (+0,14 R y +0,52 R en cada mitad).
+GOLD = {"name": "ORO", "symbol": "GC=F", "fib": 0.5, "rr": 3.0, "valid": 30, "hold": 60}
+
+
+def rsi(close, n=21):
+    d = close.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False).mean()
+    dn = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
+    return (100 - 100 / (1 + up / dn)).values
+
+
+def _pivots_alt(d):
+    h, l, n = d.high.values, d.low.values, len(d)
+    piv = []
+    for i in range(K, n - K):
+        if h[i] == h[i - K:i + K + 1].max():
+            piv.append((i, "H", h[i]))
+        if l[i] == l[i - K:i + K + 1].min():
+            piv.append((i, "L", l[i]))
+    piv.sort()
+    alt = []
+    for p in piv:
+        if alt and alt[-1][1] == p[1]:
+            if (p[1] == "H" and p[2] > alt[-1][2]) or (p[1] == "L" and p[2] < alt[-1][2]):
+                alt[-1] = p
+        else:
+            alt.append(p)
+    return alt
+
+
+def gold_setups(d):
+    """Cada setup lleva sus eventos diarios: activa/desactiva (segun el RSI del cierre anterior), ejecucion,
+    anulacion y cierre. 'ok_for' = el RSI del cierre del dia t-1 permite tener la orden puesta el dia t."""
+    g = GOLD
+    h, l, c = d.high.values, d.low.values, d.close.values
+    a_, r = atr(d).values, rsi(d.close)
+    idx, n = d.index, len(d)
+    alt = _pivots_alt(d)
+    out, busy = [], 0
+    for j in range(3, len(alt)):
+        o_, b = alt[j - 1], alt[j]
+        corr, leg, i = abs(alt[j - 2][2] - alt[j - 1][2]), abs(b[2] - o_[2]), b[0]
+        conf = i + K
+        if conf >= n or conf < 201 or conf <= busy or np.isnan(a_[i]):
+            continue
+        up = b[1] == "H"
+        bos = b[2] > alt[j - 2][2] if up else b[2] < alt[j - 2][2]
+        if not bos or leg < MIN_ATR * a_[i] or leg < DOM * corr:
+            continue
+        if np.isnan(r[conf - 1]) or (up and r[conf - 1] < 50) or ((not up) and r[conf - 1] > 50):
+            continue
+        sg = 1 if up else -1
+        entry, stop = b[2] - sg * g["fib"] * leg, o_[2] - sg * 0.1 * a_[i]
+
+        def ok_for(t):
+            rp = r[t - 1]
+            win = r[max(0, t - 4):t]
+            return bool(45 <= rp <= 55 or (up and rp > 45 and win.min() <= 55) or ((not up) and rp < 55 and win.max() >= 45))
+        s = dict(key=idx[conf].strftime("%Y-%m-%d") + ("L" if up else "S"), placed=idx[conf], up=up, entry=entry,
+                 stop=stop, risk=abs(entry - stop), tp=entry + sg * g["rr"] * abs(entry - stop), events=[],
+                 status="pendiente", fill=None, exit=None, R=None, why=None)
+        active, fill = False, None
+        for t in range(conf + 1, min(conf + 1 + g["valid"], n + 1)):
+            want = ok_for(t) if t <= n else False
+            if want != active:     # se decide al cierre del dia t-1
+                s["events"].append(("on" if want else "off", idx[t - 1]))
+                active = want
+            if t >= n:
+                break
+            if (up and l[t] <= stop) or ((not up) and h[t] >= stop):
+                s.update(status="anulada", why="el precio rompió el origen del impulso", exit=idx[t])
+                break
+            if (up and h[t] >= b[2] + 0.5 * leg) or ((not up) and l[t] <= b[2] - 0.5 * leg):
+                s.update(status="anulada", why="el precio siguió sin retroceder", exit=idx[t])
+                break
+            if (l[t] <= entry) if up else (h[t] >= entry):
+                if active:
+                    fill = t
+                else:
+                    s.update(status="anulada", why="el precio llegó con el RSI fuera de su franja", exit=idx[t])
+                break
+        else:
+            if conf + g["valid"] < n and fill is None:
+                s.update(status="anulada", why="caducó sin ejecutarse", exit=idx[conf + g["valid"]])
+        if fill is None:
+            out.append(s)
+            if s["status"] != "anulada":
+                busy = n
+            else:
+                busy = conf
+            continue
+        s.update(status="abierta", fill=idx[fill])
+        x = None
+        for t in range(fill, min(fill + g["hold"], n)):
+            if (l[t] <= stop) if up else (h[t] >= stop):
+                s.update(R=-1.0, exit=idx[t], why="SL")
+                x = t
+                break
+            if t > fill and ((h[t] >= s["tp"]) if up else (l[t] <= s["tp"])):
+                s.update(R=g["rr"], exit=idx[t], why="TP")
+                x = t
+                break
+        if x is None and fill + g["hold"] <= n - 1:
+            x = fill + g["hold"] - 1
+            s.update(R=(c[x] - entry) * sg / s["risk"], exit=idx[x], why="tiempo máximo (60 días de mercado)")
+        if s["R"] is not None:
+            s["R"] -= 2 * COST * entry / s["risk"]
+            s["status"] = "cerrada"
+            busy = x
+        else:
+            busy = n
+        out.append(s)
+    return out
+
+
+def gold_fetch():
+    d = _fetch_raw(GOLD["symbol"])
+    return d[d.index + pd.Timedelta(hours=17) <= pd.Timestamp.now(tz="UTC")]   # el futuro cierra a las 17:00 NY
+
+
+def msg_gold(kind, s, when=None):
+    name = "ORO (método Kevin)"
+    lado = "🟢 COMPRA" if s["up"] else "🔴 VENTA"
+    if kind == "on":
+        return "\n".join([
+            "🥇 %s (simulado)" % name, "",
+            "Pon la orden limitada: %s en %s" % (lado, num(s["entry"])),
+            "SL %s · TP %s (3:1)" % (num(s["stop"]), num(s["tp"])),
+            "En tu CFD: SL a %s y TP a %s del precio de entrada" % (num(s["risk"]), num(3 * s["risk"])),
+            "Para arriesgar %.0f € usa %s € por punto (dólar)" % (RISK_EUR, num(RISK_EUR / s["risk"], 2)),
+            "",
+            "Por qué: impulso dominante a favor del RSI 21 diario; entrada en el 50 % de la 'cajita' con el RSI "
+            "en su franja 45-55. Histórico desde 2000: +0,33 R por operación. Solo en demo.",
+        ])
+    if kind == "off":
+        return "🥇 %s · ⏸️ Quita la orden de %s en %s: el RSI ha salido de su franja. Te aviso si vuelve." % (
+            name, "compra" if s["up"] else "venta", num(s["entry"]))
+    if kind == "fill":
+        return "🥇 %s · ✅ Orden ejecutada a %s (%s). SL %s · TP %s." % (
+            name, num(s["entry"]), day(s["fill"]), num(s["stop"]), num(s["tp"]))
+    if kind == "cancel":
+        return "🥇 %s · ⛔ Orden anulada: %s. Si la tenías puesta, quítala." % (name, s["why"])
+    icon = "🎯" if s["R"] > 0 else "🛑"
+    return "🥇 %s · %s Operación cerrada por %s: %s R (%s)." % (
+        name, icon, s["why"], ("%+.2f" % s["R"]).replace(".", ","), day(s["exit"]))
+
+
 # ------------------------------------------------------------------ avisos
 def send(text):
     token, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
@@ -228,18 +382,27 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", action="store_true")
     ap.add_argument("--backtest", action="store_true")
-    ap.add_argument("--csv", nargs=4, metavar=("NASDAQ", "SP500", "DOW", "RUSSELL"),
+    ap.add_argument("--csv", nargs=5, metavar=("NASDAQ", "SP500", "DOW", "RUSSELL", "ORO"),
                     help="solo para pruebas: archivos de velas diarias en vez de Yahoo")
     a = ap.parse_args()
     if a.test:
-        sys.exit(0 if send("📈 Prueba: el bot de impulsos dominantes diario (Nasdaq, S&P 500, Dow y Russell) funciona.") else 1)
+        sys.exit(0 if send("📈 Prueba: el bot de impulsos dominantes diario (Nasdaq, S&P 500, Dow, Russell y oro) funciona.") else 1)
     data = {}
     for k, (name, sym) in enumerate(MARKETS.items()):
         try:
             data[name] = from_csv(a.csv[k]) if a.csv else fetch(sym)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (name, str(e)[:80]))
+    gold = None
+    try:
+        gold = from_csv(a.csv[4]) if a.csv else gold_fetch()
+    except Exception as e:  # noqa: BLE001
+        print("ORO: sin datos (%s)" % str(e)[:80])
     if a.backtest:
+        if gold is not None:
+            r = np.array([s["R"] for s in gold_setups(gold) if s["status"] == "cerrada" and s["fill"] >= gold.index[201]])
+            print("%-13s %d operaciones, acierto %.0f %%, media %+.2f R, total %+.1f R" % (
+                "ORO (Kevin)", len(r), (r > 0).mean() * 100, r.mean(), r.sum()))
         for name, d in data.items():
             r = np.array([s["R"] for s in setups(d) if s["status"] == "cerrada" and s["fill"] >= d.index[min(201, len(d) - 1)]])
             print("%-13s %d operaciones, acierto %.0f %%, media %+.2f R, total %+.1f R" % (
@@ -249,7 +412,8 @@ def main():
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
     start, sent = pd.Timestamp(st["start"]), set(st["sent"])
     if first:
-        send("📈 Bot de impulsos dominantes diario en marcha (simulado): Nasdaq 100, S&P 500, Dow Jones y Russell 2000. "
+        send("📈 Bot de impulsos dominantes diario en marcha (simulado): Nasdaq 100, S&P 500, Dow Jones, Russell 2000 "
+             "y oro (con el método de Kevin). "
              "Te avisaré de cada orden nueva, ejecución, anulación y cierre, después del cierre de la bolsa "
              "(sobre las 22:00-23:00 de Madrid).")
     rows = []
@@ -271,6 +435,26 @@ def main():
                              "R": round(s["R"], 3)})
             for key, fn in events:
                 if key not in sent and send(fn(name, s)):
+                    sent.add(key)
+    if gold is not None:
+        for s in gold_setups(gold):
+            if s["placed"] + pd.Timedelta(hours=17) < start:
+                continue
+            k = "ORO|" + s["key"]
+            ev = [("%s|%s|%s" % (kind, k, w.strftime("%Y-%m-%d")), kind) for kind, w in s["events"]
+                  if w + pd.Timedelta(hours=17) >= start]
+            if s["fill"] is not None:
+                ev.append(("f|" + k, "fill"))
+            if s["status"] == "anulada" and any(kind == "on" for kind, _ in s["events"]):
+                ev.append(("x|" + k, "cancel"))     # solo si llegaste a tener la orden puesta
+            if s["status"] == "cerrada":
+                ev.append(("c|" + k, "close"))
+                rows.append({"indice": "ORO (Kevin)", "orden": s["placed"].date(), "lado": "compra" if s["up"] else "venta",
+                             "entrada": round(s["entry"], 2), "sl": round(s["stop"], 2), "tp": round(s["tp"], 2),
+                             "ejecutada": s["fill"].date(), "cierre": s["exit"].date(), "motivo": s["why"],
+                             "R": round(s["R"], 3)})
+            for key, kind in ev:
+                if key not in sent and send(msg_gold(kind, s)):
                     sent.add(key)
     if rows:
         pd.DataFrame(rows).to_csv(TRADES, index=False)
