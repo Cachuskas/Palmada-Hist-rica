@@ -1,0 +1,54 @@
+name: Bot impulsos diario (simulado)
+
+on:
+  schedule:
+    - cron: "47 21 * * 1-5"   # despues del cierre de la bolsa (16:00 Nueva York = 22:00 Madrid en invierno)
+    - cron: "47 5 * * 2-6"    # reserva por la manana por si GitHub se salta la de la noche (no repite avisos)
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Solo mandar un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: impulsos-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pandas numpy
+      - name: Pasada del bot de impulsos
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python impulsos_bot.py --test
+          else
+            python impulsos_bot.py
+          fi
+      - name: Guardar el estado
+        run: |
+          git config user.name "impulsos-bot"
+          git config user.email "impulsos-bot@users.noreply.github.com"
+          for f in impulsos_state.json impulsos_trades.csv; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
+          git commit -m "impulsos $(date -u +%Y-%m-%d_%H:%M)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exit 1
