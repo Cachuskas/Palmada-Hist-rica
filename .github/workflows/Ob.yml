@@ -1,0 +1,57 @@
+name: Bot Order Blocks (simulado)
+
+on:
+  schedule:
+    - cron: "47 21 * * 1-5"   # despues del cierre de la bolsa (16:00 Nueva York = 22:00 Madrid en invierno)
+    - cron: "17 22 * * 1-5"   # despues del cierre del oro (17:00 Nueva York = 23:00 Madrid en invierno)
+    - cron: "17 0 * * *"      # despues del cierre diario de la cripto (00:00 UTC = 01:00 Madrid), tambien fines de semana
+    - cron: "47 5 * * *"      # reserva por la manana por si GitHub se salta alguna (no repite avisos)
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Solo mandar un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ob-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Pasada del bot de Order Blocks
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python ob_bot.py --test
+          else
+            python ob_bot.py
+          fi
+      - name: Guardar el estado
+        run: |
+          git config user.name "ob-bot"
+          git config user.email "ob-bot@users.noreply.github.com"
+          for f in ob_state.json ob_trades.csv; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
+          git commit -m "ob $(date -u +%Y-%m-%d_%H:%M)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exit 1
+          
