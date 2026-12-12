@@ -4,10 +4,12 @@ Bot SIMULADO de REBOTES con RSI(2) en velas DIARIAS (reversion a la media, solo 
 Regla (solo largos):
   COMPRA: la vela cierra por encima de su EMA 200 (tendencia alcista) y el RSI de 2 periodos queda por debajo de 10
           (2-3 dias de caida fuerte). Entrada en la apertura siguiente.
+  FILTRO: solo si el S&P 500 cerraba el dia anterior por encima de su EMA 50 (no comprar caidas cuando todo el
+          mercado esta bajando: en las grandes caidas reduce las perdidas del bot a la mitad).
   SALIDA: cuando una vela cierra por encima de su media de 5 dias -> se cierra en la apertura siguiente.
           Como mucho 10 velas. Stop de seguridad a 2,5 ATR de la entrada (salta pocas veces).
 
-Backtest (11 mercados, 2020-hoy, con costes): ~110 operaciones/ano, acierta ~7 de cada 10, +0,10 R de media.
+Backtest (11 mercados, con costes y filtro): ~65 operaciones/ano, acierta ~7 de cada 10, +0,11 R de media.
 Casi no se parece a los bots de tendencia (correlacion mensual +0,07): con 15 € por operacion, la cartera
 completa gana mas y su peor caida baja (de -846 € a -708 € en el backtest).
 Riesgo: 15 € por operacion (lo que se pierde SOLO si salta el stop de 2,5 ATR).
@@ -70,17 +72,30 @@ def size_line(stock, dist, price):
     return "Tamaño: %s € por punto para arriesgar %s € si salta el stop" % (num(RISK / dist, 3), num(RISK, 0))
 
 
-def engine(d, cost):
-    """Devuelve (operaciones, senal_pendiente). Una operacion abierta puede llevar exit_pending (cerrar en la
-    proxima apertura)."""
+def market_ok(d, spx):
+    """True en cada vela de d si el S&P 500 cerraba el dia anterior por encima de su EMA 50."""
+    if spx is None:
+        return np.ones(len(d), bool)
+    s = spx.copy()
+    s.index = s.index.normalize()
+    s = s[~s.index.duplicated(keep="last")]
+    ok = (s > s.ewm(span=50, adjust=False).mean()).astype(float).shift(1)
+    idx = d.index.normalize()
+    return ok.reindex(ok.index.union(idx)).ffill().reindex(idx).fillna(0).values.astype(bool)
+
+
+def engine(d, cost, spx=None):
+    """Devuelve (operaciones, senal_pendiente). spx = cierres del S&P 500 para el filtro de mercado.
+    Una operacion abierta puede llevar exit_pending (cerrar en la proxima apertura)."""
     o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
+    allow = market_ok(d, spx)
     a = atr(d)
     ema = d.close.ewm(span=200, adjust=False).mean().values
     sma5 = d.close.rolling(5).mean().values
     r2 = rsi(d.close, 2)
     idx, n, out, i = d.index, len(d), [], 210
     while i < n:
-        if not (c[i] > ema[i] and r2[i] < RSI_MAX) or np.isnan(a[i]):
+        if not (c[i] > ema[i] and r2[i] < RSI_MAX and allow[i]) or np.isnan(a[i]):
             i += 1
             continue
         if i == n - 1:
@@ -123,7 +138,8 @@ def msg_signal(mkt, icon, stock, p):
         "Arriesga %s € (solo si salta el stop)" % num(RISK, 0),
         "",
         "Señal: 🟢 COMPRA a mercado en la próxima apertura",
-        "Ha caído fuerte (RSI 2 = %s) dentro de una tendencia alcista (sobre su EMA 200)." % num(p["rsi2"], 1),
+        "Ha caído fuerte (RSI 2 = %s) dentro de una tendencia alcista (sobre su EMA 200), y el S&P 500 está "
+        "sobre su EMA 50 (el mercado no está en pánico)." % num(p["rsi2"], 1),
         "🛑 Stop de seguridad ≈ %s (2,5 ATR; a %s del cierre %s)" % (num(p["stop_ref"]), num(dist), num(p["ref_price"])),
         "🎯 Salida: cuando cierre por encima de su media de 5 días (ahora %s) te aviso para cerrar en la "
         "siguiente apertura. Como mucho 10 días." % num(p["sma5"]),
@@ -150,10 +166,15 @@ def main():
              "índices y acciones, con velas diarias y 15 € de riesgo por operación. Te avisaré de cada señal, de "
              "cuándo cerrar y del resultado.")
     rows, allR = [], []
+    try:
+        spx = (rb.from_csv(a.csv[1]) if a.csv else rb.fetch("^GSPC", US)).close
+    except Exception as e:  # noqa: BLE001
+        print("S&P 500 sin datos (%s): hoy no se dan señales nuevas" % str(e)[:80])
+        spx = pd.Series(dtype=float)
     for k, (mkt, sym, cost, close_after, icon, stock) in enumerate(MARKETS):
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
-            trades, pending = engine(d, cost)
+            trades, pending = engine(d, cost, spx)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))
             continue

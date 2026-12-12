@@ -100,9 +100,13 @@ def collect(start):
     # ---------- rebotes (tiene su propia lista de mercados)
     rbt = mods.get("rebotes_bot")
     if rbt:
+        try:
+            spx = get("^GSPC", rbt.US).close
+        except Exception:  # noqa: BLE001
+            spx = None
         for mkt, sym, cost, ca, icon, stock in rbt.MARKETS:
             try:
-                for t in rbt.engine(get(sym, ca), cost)[0]:
+                for t in rbt.engine(get(sym, ca), cost, spx)[0]:
                     add("Rebotes RSI2", mkt, t["signal_bar"], t, REBOTES, t["status"], t["R"], t.get("open_R"), t["exit_bar"])
             except Exception as e:  # noqa: BLE001
                 errors.append("Rebotes %s: %s" % (mkt, str(e)[:40]))
