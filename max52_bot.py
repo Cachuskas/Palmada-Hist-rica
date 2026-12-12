@@ -6,7 +6,9 @@ Regla:
   COMPRA: la vela cierra por encima del cierre mas alto de las 250 velas anteriores (~52 semanas).
   VENTA:  la vela cierra por debajo del cierre mas bajo de las 250 velas anteriores.
   Entrada en la apertura siguiente. SL inicial: 2 ATR.
-  Sin TP: stop dinamico a 3 ATR del mejor cierre (solo se mueve a favor), maximo 120 velas.
+  Sin TP: stop dinamico a 5 ATR del mejor cierre (solo se mueve a favor), maximo 250 velas.
+  (dic. 2026: antes 3 ATR / 120 velas. Elegido solo con 1995-2010; en 2011-hoy el ratio ganancia/caida del bot
+  paso de 0,95 a 1,62 y la cartera de 1,45 a 1,53. Menos operaciones y mas largas; acierta algo menos.)
 
 Backtest (15 mercados): ~20 operaciones/ano, acierto ~40 %, media +0,47 R, positiva en ambas mitades del
 historico en los 13. Solo un tercio de sus operaciones coincide con el bot de rupturas; juntos ganan mas
@@ -31,7 +33,7 @@ import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
-LOOK, SL_ATR, TRAIL_ATR, MAX_BARS = 250, 2.0, 3.0, 120
+LOOK, SL_ATR, TRAIL_ATR, MAX_BARS = 250, 2.0, 5.0, 250
 SKIP = {"RUSSELL 2000", "DAX"}      # en estos dos no ha funcionado en el backtest
 STATE, TRADES = "max52_state.json", "max52_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
@@ -77,7 +79,7 @@ def engine(d, cost):
                   open_R=(c[-1] - entry) * sg / risk)
         if Rr is None and e + MAX_BARS <= n:
             x = e + MAX_BARS - 1
-            Rr, why = (c[x] - entry) * sg / risk, "tiempo máximo (120 velas)"
+            Rr, why = (c[x] - entry) * sg / risk, "tiempo máximo (%d velas)" % MAX_BARS
         if Rr is not None:
             t_.update(status="cerrada", exit_bar=idx[x], R=Rr - 2 * cost * entry / risk, motivo=why)
             out.append(t_)
@@ -102,13 +104,13 @@ def msg_signal(mkt, icon, p, mult=1.0):
                                                     "máximo" if p["dir"] == 1 else "mínimo", num(p["level"])),
         "SL inicial ≈ %s (2 ATR; a %s del cierre %s)" % (
             num(p["stop_ref"]), num(dist), num(p["ref_price"])),
-        "Sin TP: stop dinámico a %s (3 ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
-            num(3 * p["atr"]), num(3 * p["atr"], 0)),
+        "Sin TP: stop dinámico a %s (%g ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
+            num(TRAIL_ATR * p["atr"]), TRAIL_ATR, num(TRAIL_ATR * p["atr"], 0)),
         size_line(mkt, dist, p["ref_price"], risk),
         "",
         "Por qué: el precio marca su extremo de todo el año; las tendencias así suelen seguir. Acierta ~4 de "
         "cada 10, pero las buenas suelen ser grandes. Solo en demo.",
-    ]), p["dir"])
+    ]), p["dir"], mkt=mkt)
 
 
 def main():

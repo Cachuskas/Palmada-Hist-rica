@@ -140,7 +140,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
         "",
         "Por qué: rotura de un nivel con al menos 2 giros, a favor de la EMA 200. Acierta ~1 de cada 4, "
         "pero las buenas suelen ser grandes. Solo en demo.",
-    ]), p["dir"])
+    ]), p["dir"], mkt=mkt)
 
 
 def main():

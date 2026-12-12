@@ -339,7 +339,7 @@ def msg_kevin(kind, s, g=GOLD):
             "",
             "Por qué: impulso dominante a favor del RSI 21 diario; entrada en el 50 %% de la 'cajita' con el RSI "
             "en su franja 45-55. Histórico: %s. Solo en demo." % g["hist"],
-        ]), 1 if s["up"] else -1)
+        ]), 1 if s["up"] else -1, mkt=g["name"])
     if kind == "off":
         return "%s %s · ⏸️ Quita la orden de %s en %s: el RSI ha salido de su franja. Te aviso si vuelve." % (
             ic, name, "compra" if s["up"] else "venta", num(s["entry"]))
@@ -394,7 +394,7 @@ def msg_order(name, s):
         "",
         "Por qué: impulso que rompió la estructura a favor de la tendencia; se entra en su retroceso del 61,8 %.",
         "Histórico en índices de EE. UU.: +0,17 a +0,27 R por operación. Solo en demo.",
-    ]), 1 if s["up"] else -1)
+    ]), 1 if s["up"] else -1, mkt=name)
 
 
 def msg_fill(name, s):

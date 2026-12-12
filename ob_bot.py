@@ -3,14 +3,16 @@ Bot SIMULADO de ORDER BLOCKS (Smart Money Concepts) en velas DIARIAS -> Telegram
 
 Mercados del bot de rupturas (menos IBEX y DAX) (usa sus listas, descargas y mensajes de rupturas_bot.py).
 Regla:
-  Estructura con pivotes de 3 velas a cada lado (confirmados 3 velas despues).
+  Estructura con pivotes de 2 velas a cada lado (confirmados 2 velas despues).
   BOS alcista = la vela cierra por encima del ultimo maximo de swing (la anterior cerraba por debajo).
   Order Block alcista = la ultima vela bajista entre el ultimo minimo de swing y la vela del BOS.
   Solo a favor de la tendencia SEMANAL (precio semanal sobre su EMA 50 para compras, debajo para ventas).
-  ORDEN LIMITADA en el borde del OB (maximo del OB para compras, minimo para ventas), valida 20 velas.
+  ORDEN LIMITADA en el borde del OB (maximo del OB para compras, minimo para ventas), valida 10 velas.
   Se anula si una vela CIERRA al otro lado del OB antes de ejecutarse, o si hay una rotura de estructura nueva
   (entonces se evalua esa). Una sola orden viva por mercado y una operacion a la vez.
-  SL: al otro lado del OB (-/+ 0,1 ATR). Sin TP: stop dinamico a 3 ATR del mejor cierre, maximo 120 velas.
+  SL: al otro lado del OB (-/+ 0,1 ATR). Sin TP: stop dinamico a 5 ATR del mejor cierre, maximo 250 velas.
+  (dic. 2026: antes giros K=3, orden valida 20 velas, 3 ATR / 120 velas. Elegido solo con 1995-2010; en 2011-hoy el
+  bot paso de +0,40 a +0,82 R por operacion y de ratio 0,50 a 1,00.)
 
 Resultados (15 mercados, simulacion sin mirar el futuro): ~1.900 operaciones, +0,39 R de media (2020-hoy +0,67 R).
 Solo el 21 % de sus operaciones coincide con los bots de rupturas y de soportes. Riesgo: 5 € por operacion.
@@ -34,7 +36,7 @@ import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
 SKIP = {"IBEX 35", "DAX"}       # en estos dos el Order Block no ha funcionado en el backtest
-K, VALID, TRAIL_ATR, MAX_BARS = 3, 20, 3.0, 120
+K, VALID, TRAIL_ATR, MAX_BARS = 2, 10, 5.0, 250
 STATE, TRADES = "ob_state.json", "ob_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
 
@@ -113,7 +115,7 @@ def setups(d, cost):
                 break
         else:
             if i + VALID < n:
-                s.update(status="anulada", motivo="caducó sin ejecutarse (20 velas)", exit_bar=idx[i + VALID])
+                s.update(status="anulada", motivo="caducó sin ejecutarse (%d velas)" % VALID, exit_bar=idx[i + VALID])
         if fill is None and nb is not None and s["status"] == "pendiente":
             s.update(status="anulada", motivo="hay una rotura de estructura nueva (te aviso si da otra orden)",
                      exit_bar=idx[nb])
@@ -139,7 +141,7 @@ def setups(d, cost):
         s.update(cur_stop=stop_t, open_R=(c[-1] - entry) * sg / risk)
         if Rr is None and fill + MAX_BARS <= n:
             x = fill + MAX_BARS - 1
-            Rr, why = (c[x] - entry) * sg / risk, "tiempo máximo (120 velas)"
+            Rr, why = (c[x] - entry) * sg / risk, "tiempo máximo (%d velas)" % MAX_BARS
         if Rr is not None:
             s.update(status="cerrada", exit_bar=idx[x], R=Rr - 2 * cost * entry / risk, motivo=why)
             out.append(s)
@@ -160,8 +162,8 @@ def msg_order(mkt, icon, s, mult=1.0):
         "",
         "Pon la orden limitada: %s en %s" % (lado, num(s["entry"])),
         "Order Block: %s – %s · SL %s (al otro lado del OB)" % (num(s["ob_bot"]), num(s["ob_top"]), num(s["stop"])),
-        "Sin TP: stop dinámico a %s (3 ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
-            num(3 * s["atr"]), num(3 * s["atr"], 0)),
+        "Sin TP: stop dinámico a %s (%g ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
+            num(TRAIL_ATR * s["atr"]), TRAIL_ATR, num(TRAIL_ATR * s["atr"], 0)),
         size_line(mkt, s["risk"], s["entry"], risk),
         "Válida hasta el %s. Quítala si una vela cierra %s de %s." % (
             s["until"].strftime("%d/%m"), "por debajo" if s["dir"] == 1 else "por encima",
@@ -169,7 +171,7 @@ def msg_order(mkt, icon, s, mult=1.0):
         "",
         "Por qué: rotura de estructura (BOS) a favor de la tendencia semanal; se entra en el retesteo del Order Block. "
         "Acierta ~1 de cada 4, pero las buenas suelen ser grandes. Solo en demo.",
-    ]), s["dir"])
+    ]), s["dir"], mkt=mkt)
 
 
 def main():

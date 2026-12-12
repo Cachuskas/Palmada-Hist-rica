@@ -317,7 +317,7 @@ def msg_signal(mkt, icon, strat, p, rr, conf=False, mult=1.0):
         "mitades. Solo en demo." % (
             "el precio ha roto su rango de volatilidad (ATR)" if strat.startswith("S1")
             else "el precio ha roto el canal de Keltner con volatilidad al alza", mkt),
-    ]), p["dir"])
+    ]), p["dir"], mkt=mkt)
 
 
 def msg_entry(mkt, icon, strat, t):

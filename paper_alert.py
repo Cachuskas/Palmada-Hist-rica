@@ -71,7 +71,7 @@ def signal_msg(p):
             f"💶 Arriesga {RISK_EUR:g} € → tamaño ≈ {coin(RISK_EUR / dist)} {asset} "
             f"(5 € ÷ {price(dist)} de distancia al stop; precio en USDT, aprox.). "
             f"Si ganas: ≈ +{RISK_EUR * p['rr']:g} €\n{p['estrategia']}")
-    return sm.with_line(txt, p["dir"])
+    return sm.with_line(txt, p["dir"], mkt=p["activo"])
 
 
 def close_msg(r):

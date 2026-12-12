@@ -10,6 +10,10 @@ Solo informativo: NO cambia tamanos ni entradas.
 Historico (~15.000 operaciones de tus bots, 1995-hoy, R por operacion):
   0 puntos +0,04 a +0,24 R · 3 puntos +0,4 a +1,0 R · 4 puntos +1,0 a +1,2 R (en las tres epocas).
 En la cartera la mejora es pequena y no esta confirmada: por eso solo se muestra.
+
+TERMOMETRO de volatilidad del propio mercado: ATR 14 / precio frente a su ultimo ano (percentil).
+  Historico (8 bots, 3 epocas): 20 % mas tranquilo del ano +0,62 R/op · normal +0,4 · 20 % mas alterado +0,15.
+  Tambien solo informativo.
 """
 import json
 import time
@@ -23,11 +27,19 @@ UA = "Mozilla/5.0"
 BREADTH = ["^NDX", "^GSPC", "^RUT", "^DJI", "GC=F", "SI=F", "HG=F", "AAPL", "AMZN", "NVDA",
            "^N225", "^IBEX", "^GDAXI", "BTC-USD"]
 _CACHE = {}
+SYMBOLS = {"NASDAQ 100": "^NDX", "S&P 500": "^GSPC", "RUSSELL 2000": "^RUT", "DOW JONES": "^DJI", "ORO": "GC=F",
+           "PLATA": "SI=F", "COBRE": "HG=F", "APPLE": "AAPL", "AMAZON": "AMZN", "NVIDIA": "NVDA",
+           "NIKKEI 225": "^N225", "IBEX 35": "^IBEX", "DAX": "^GDAXI", "BTC": "BTC-USD", "SOL": "SOL-USD",
+           "XRP": "XRP-USD", "BNB": "BNB-USD", "ETH": "ETH-USD", "MICROSOFT": "MSFT", "TESLA": "TSLA"}
 
 
 def _close(sym):
-    if sym in _CACHE:
-        return _CACHE[sym]
+    return _ohlc(sym)["close"] if not isinstance(_CACHE.get(sym), pd.Series) else _CACHE[sym]
+
+
+def _ohlc(sym):
+    if ("ohlc", sym) in _CACHE:
+        return _CACHE[("ohlc", sym)]
     last = None
     for host in ("query2", "query1"):
         try:
@@ -35,11 +47,12 @@ def _close(sym):
                 host, urllib.parse.quote(sym))
             r = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}),
                                                   timeout=60).read())["chart"]["result"][0]
-            s = pd.Series(r["indicators"]["quote"][0]["close"],
-                          index=pd.to_datetime(r["timestamp"], unit="s", utc=True).normalize(), dtype=float).dropna()
-            s = s[~s.index.duplicated(keep="last")].sort_index()
-            _CACHE[sym] = s
-            return s
+            q = r["indicators"]["quote"][0]
+            d = pd.DataFrame({k: q[k] for k in ("high", "low", "close")}, dtype=float,
+                             index=pd.to_datetime(r["timestamp"], unit="s", utc=True).normalize()).dropna()
+            d = d[~d.index.duplicated(keep="last")].sort_index()
+            _CACHE[("ohlc", sym)] = d
+            return d
         except Exception as e:  # noqa: BLE001
             last = e
             time.sleep(2)
@@ -99,9 +112,55 @@ def line(dirn, when=None):
         pts, luz, txt, pts, hist)
 
 
-def with_line(text, dirn, when=None):
-    """Mete la linea del semaforo debajo del titulo de la alerta."""
-    ln = line(dirn, when)
+def _symbol(mkt):
+    m = str(mkt).upper().split("/")[0].replace(" (KEVIN)", "").strip()
+    return SYMBOLS.get(m) or {"NASDAQ": "^NDX", "SP500": "^GSPC", "MSFT": "MSFT", "TSLA": "TSLA"}.get(m)
+
+
+def vol_pct(mkt, when=None):
+    """Percentil (0-1) de la volatilidad ATR14/precio del mercado frente a su ultimo ano, al cierre previo a 'when'."""
+    when = pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=12) if when is None else pd.Timestamp(when)
+    if when.tzinfo is None:
+        when = when.tz_localize("UTC")
+    sym = _symbol(mkt)
+    if sym is None:
+        return np.nan
+    key = ("volpct", sym)
+    if key not in _CACHE:
+        d = _ohlc(sym)
+        c = d.close
+        tr = pd.concat([d.high - d.low, (d.high - c.shift()).abs(), (d.low - c.shift()).abs()], axis=1).max(axis=1)
+        _CACHE[key] = ((tr.rolling(14).mean() / c).rolling(250).rank(pct=True)).dropna()
+    return _asof(_CACHE[key], when.normalize())
+
+
+def vol_line(mkt, when=None):
+    try:
+        p = vol_pct(mkt, when)
+    except Exception:  # noqa: BLE001
+        return ""
+    if p != p:
+        return ""
+    if p < 0.2:
+        t = "🧊 baja (de las más tranquilas del año) · históricamente las mejores (≈ +0,6 R/op.)"
+    elif p > 0.8:
+        t = "🔥 alta (de las más alteradas del año) · históricamente las peores (≈ +0,15 R/op.)"
+    else:
+        t = "normal (≈ +0,4 R/op.)"
+    return "🌡️ Volatilidad de %s: %s · percentil %d del año. Solo informativo." % (mkt, t, round(100 * p))
+
+
+def vol_icon(mkt, when=None):
+    try:
+        p = vol_pct(mkt, when)
+    except Exception:  # noqa: BLE001
+        return ""
+    return "🧊" if p < 0.2 else ("🔥" if p > 0.8 else "")
+
+
+def with_line(text, dirn, when=None, mkt=None):
+    """Mete el semaforo (y el termometro si se da el mercado) debajo del titulo de la alerta."""
+    ln = "\n".join(x for x in (line(dirn, when), vol_line(mkt, when) if mkt else "") if x)
     if not ln:
         return text
     head, sep, rest = text.partition("\n")

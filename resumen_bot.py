@@ -112,6 +112,15 @@ def summary(df, st, errors):
                     eur(x.sum()), eur(x.mean()), 100 * (x > 0).mean()) if len(x) else ""))
         except Exception:  # noqa: BLE001
             pass
+        try:   # termómetro: ¿van mejor las que entraron con el mercado tranquilo?
+            vp = np.array([sm.vol_pct(r.mercado, r.te) for r in cl.itertuples()], dtype=float)
+            L += ["", "🌡️ Volatilidad del mercado al entrar (cerradas):"]
+            for lab, m in [("🧊 baja", vp < 0.2), ("normal", (vp >= 0.2) & (vp <= 0.8)), ("🔥 alta", vp > 0.8)]:
+                x = cl.eur.values[m]
+                L.append("   %s: %d op.%s" % (lab, len(x), " · %s · media %s · acierto %.0f %%" % (
+                    eur(x.sum()), eur(x.mean()), 100 * (x > 0).mean()) if len(x) else ""))
+        except Exception:  # noqa: BLE001
+            pass
         mk = cl.groupby("mercado").eur.sum().sort_values()
         L.append("🌍 Mejor mercado: %s (%s) · peor: %s (%s)" % (mk.index[-1], eur(mk.iloc[-1]), mk.index[0], eur(mk.iloc[0])))
     else:

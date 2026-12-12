@@ -165,7 +165,8 @@ def main():
                     parts.append("buy stop %s (stop %s)" % (num(plan["buy"]), num(plan["buy"] - STOP_N * N_)))
                 if near_s:
                     parts.append("sell stop %s (stop %s)" % (num(plan["sell"]), num(plan["sell"] + STOP_N * N_)))
-                lines_near.append("• %s %s: %s · %s" % (icon, mkt, " · ".join(parts), units_line(mkt, N_, plan["close"]).lower()))
+                lines_near.append("• %s %s%s: %s · %s" % (icon, mkt, (" " + sm.vol_icon(mkt)) if sm.vol_icon(mkt) else "",
+                                                          " · ".join(parts), units_line(mkt, N_, plan["close"]).lower()))
     if a.backtest:
         b = pd.DataFrame(allR, columns=["t", "R"])
         for lab, x in [("todo el historico", b), ("2020-hoy", b[b.t >= pd.Timestamp("2020-01-01", tz="UTC")])]:
@@ -180,6 +181,7 @@ def main():
             pb_, _d, _b, _v = sm.score(1)
             ps_, _d, _b, _v = sm.score(-1)
             msg.append("🚦 Semáforo: compras %d/4 · ventas %d/4 (solo informativo; 3-4 = 🟢 históricamente mejores)" % (pb_, ps_))
+            msg.append("🌡️ 🧊 = volatilidad baja en ese mercado (históricamente mejor) · 🔥 = alta (peor)")
         except Exception:  # noqa: BLE001
             pass
         msg += ["", "Posiciones abiertas:"] + (lines_in or ["• ninguna"])

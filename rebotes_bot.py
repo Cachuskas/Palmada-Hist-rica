@@ -148,7 +148,7 @@ def msg_signal(mkt, icon, stock, p):
         "",
         "Por qué: tras caídas fuertes en tendencia alcista suele rebotar. Acierta ~7 de cada 10 pero gana poco "
         "en cada una. Solo en demo.",
-    ]), 1)
+    ]), 1, mkt=mkt)
 
 
 def main():
