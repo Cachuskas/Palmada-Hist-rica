@@ -1,5 +1,6 @@
 """
-Bot SIMULADO de "impulsos dominantes" en velas DIARIAS: Nasdaq 100, S&P 500, Dow Jones y Russell 2000 -> Telegram.
+Bot SIMULADO del METODO DE KEVIN FUREST en velas DIARIAS: oro, BTC, ETH y SOL -> Telegram.
+(Los indices de EE. UU. con impulsos 61,8 % estan desactivados: ver MARKETS.)
 Incluye ademas el ORO con el metodo completo de Kevin Furest (RSI 21 + cajita del 50 %, TP 3:1): ver gold_setups().
 
 Es la estrategia de Kevin Furest en la version codificada que mejor resultado dio en las pruebas:
@@ -37,7 +38,10 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-MARKETS = {"NASDAQ 100": "^NDX", "S&P 500": "^GSPC", "DOW JONES": "^DJI", "RUSSELL 2000": "^RUT"}
+# Indices desactivados (dic. 2026): desde 2020 apenas aportaban (+15 €/ano con 10 € por operacion).
+# Para volver a activarlos, descomenta la linea de abajo.
+MARKETS = {}
+# MARKETS = {"NASDAQ 100": "^NDX", "S&P 500": "^GSPC", "DOW JONES": "^DJI", "RUSSELL 2000": "^RUT"}
 STATE = "impulsos_state.json"
 TRADES = "impulsos_trades.csv"
 FIB, K, MIN_ATR, DOM, RR, VALID, HOLD = 0.618, 3, 2.0, 1.5, 2.0, 30, 48
@@ -416,7 +420,7 @@ def main():
                     help="solo para pruebas: archivos de velas diarias en vez de Yahoo")
     a = ap.parse_args()
     if a.test:
-        sys.exit(0 if send("📈 Prueba: el bot diario (índices de EE. UU. + oro y cripto con el método de Kevin) funciona.") else 1)
+        sys.exit(0 if send("🥇 Prueba: el bot del método de Kevin (oro, BTC, ETH y SOL) funciona.") else 1)
     data = {}
     for k, (name, sym) in enumerate(MARKETS.items()):
         try:
@@ -450,10 +454,8 @@ def main():
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
     start, sent = pd.Timestamp(st["start"]), set(st["sent"])
     if first:
-        send("📈 Bot de impulsos dominantes diario en marcha (simulado): Nasdaq 100, S&P 500, Dow Jones, Russell 2000 "
-             "y, con el método de Kevin, oro, BTC, ETH y SOL. "
-             "Te avisaré de cada orden nueva, ejecución, anulación y cierre, después del cierre de la bolsa "
-             "(sobre las 22:00-23:00 de Madrid).")
+        send("🥇 Bot del método de Kevin en marcha (simulado): oro, BTC, ETH y SOL en velas diarias. "
+             "Te avisaré de cuándo poner y quitar cada orden limitada, de su ejecución y de su cierre.")
     rows = []
     for name, d in data.items():
         for s in setups(d):
