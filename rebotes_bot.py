@@ -135,7 +135,7 @@ def msg_signal(mkt, icon, stock, p):
     dist = p["ref_price"] - p["stop_ref"]
     return "\n".join([
         "%s Rebote RSI(2) · %s (simulado)" % (icon, mkt),
-        "Arriesga %s € (solo si salta el stop)" % num(RISK, 0),
+        "Riesgo base %s € (solo si salta el stop); el coordinador te dirá si va x1,5 o x0,5" % num(RISK, 0),
         "",
         "Señal: 🟢 COMPRA a mercado en la próxima apertura",
         "Ha caído fuerte (RSI 2 = %s) dentro de una tendencia alcista (sobre su EMA 200), y el S&P 500 está "
@@ -166,6 +166,7 @@ def main():
              "índices y acciones, con velas diarias y 15 € de riesgo por operación. Te avisaré de cada señal, de "
              "cuándo cerrar y del resultado.")
     rows, allR = [], []
+    cclosed = rb.coord_closed("rebotes")
     try:
         spx = (rb.from_csv(a.csv[1]) if a.csv else rb.fetch("^GSPC", US)).close
     except Exception as e:  # noqa: BLE001
@@ -203,6 +204,8 @@ def main():
                                                "seguridad %s." % (icon, mkt, num(t["entry"]),
                                                                   t["entry_bar"].strftime("%d/%m"), num(t["stop"]))):
                 sent.add("e|" + kb)
+            if kb in cclosed:          # el coordinador ya te mandó cerrarla
+                continue
             xp = t["exit_pending"]
             if t["status"] == "abierta" and xp and "x|" + kb not in sent:
                 if send("%s %s · 🔔 CIERRA el rebote en la próxima apertura (%s: %s). Va %s R ≈ %s €." % (

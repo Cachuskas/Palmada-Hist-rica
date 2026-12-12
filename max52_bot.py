@@ -126,6 +126,7 @@ def main():
              "romper el mínimo, en velas diarias en 15 mercados, con stop dinámico y 5 € por operación. Te avisaré de cada señal, entrada y cierre, y en un "
              "solo mensaje diario de los stops que haya que mover.")
     rows, moves, allR = [], [], []
+    cclosed = rb.coord_closed("max52")
     for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):
         if mkt in SKIP:
             continue
@@ -162,6 +163,9 @@ def main():
                                                "sin TP (stop dinámico)." % (icon, mkt, num(t["entry"]),
                                                                               t["entry_bar"].strftime("%d/%m"), num(t["stop"]))):
                 sent.add("e|" + kb)
+            if kb in cclosed:          # el coordinador ya te mandó cerrarla
+                stops.pop(kb, None)
+                continue
             if t["status"] == "abierta":
                 prev = stops.get(kb, t["stop"])
                 if abs(t["cur_stop"] - prev) > 1e-9:

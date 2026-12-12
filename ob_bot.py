@@ -187,6 +187,7 @@ def main():
              "velas diarias, en 15 mercados, con stop dinámico y 5 € por operación. Te avisaré de cuándo poner "
              "y quitar cada orden limitada, de su ejecución y de su cierre, y de los stops que haya que mover.")
     rows, moves, allR = [], [], []
+    cclosed = rb.coord_closed("ob")
     for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):
         if mkt in SKIP:
             continue
@@ -220,6 +221,9 @@ def main():
                     "%s %s · 🧱 ✅ Orden ejecutada a %s (%s). SL inicial %s · sin TP (stop dinámico)." % (
                         icon, mkt, num(s["entry"]), s["fill_bar"].strftime("%d/%m"), num(s["stop"]))):
                 sent.add("f|" + kb)
+            if kb in cclosed:          # el coordinador ya te mandó cerrarla
+                stops.pop(kb, None)
+                continue
             if s["status"] == "abierta":
                 prev = stops.get(kb, s["stop"])
                 if abs(s["cur_stop"] - prev) > 1e-9:

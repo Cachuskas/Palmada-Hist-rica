@@ -148,6 +148,14 @@ def cross_line(mult):
             "Sin cruce de EMAs 12/26 reciente → riesgo x0,8")
 
 
+def coord_closed(name):
+    """Claves de operaciones que el coordinador mandó cerrar antes de tiempo (para no avisar más de ellas)."""
+    try:
+        return set(json.load(open("coordinador_state.json")).get("closed", {}).get(name, []))
+    except Exception:  # noqa: BLE001
+        return set()
+
+
 def confluence(d):
     """Serie +1/-1/0: direccion en la que el impulso dominante Y el RSI 21 de Kevin estan de acuerdo."""
     imp, r = impulse_state(d), rsi21_prev(d)
@@ -338,6 +346,7 @@ def main():
              "BTC, SOL, XRP, BNB, Apple, Amazon y Nvidia con tus estrategias S1 y S5. Sin TP: stop dinámico a 3 ATR. "
              "Te avisaré de cada señal, entrada y cierre, y en un solo mensaje diario de los stops que haya que mover.")
     rows, BT, moves = [], [], []
+    cclosed = coord_closed("rupturas")
     for k, (mkt, sym, cost, close_after, icon) in enumerate(MARKETS):
         try:
             raw = from_csv(a.csv[k]) if a.csv else fetch(sym, close_after)
@@ -377,6 +386,9 @@ def main():
                         sent.add("s|" + kb)
                 if "e|" + kb not in sent and send(msg_entry(mkt, icon, strat, t)):
                     sent.add("e|" + kb)
+                if kb in cclosed:          # el coordinador ya te mandó cerrarla
+                    stops.pop(kb, None)
+                    continue
                 if t["status"] == "abierta":
                     prev = stops.get(kb, t["stop"])
                     if abs(t["cur_stop"] - prev) > 1e-9:

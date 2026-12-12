@@ -1,0 +1,283 @@
+"""
+COORDINADOR de todos los bots (simulado) -> Telegram. Pasa cada noche despues de los bots diarios.
+
+Mira las posiciones de TODOS los bots a la vez y aplica dos reglas que mejoran la cartera en el backtest:
+  C) Si un bot DIARIO abre en contra de una operacion que tienes abierta en el mismo mercado (de cualquier bot,
+     tambien criptos 4h o Kevin), te avisa para CERRAR esa operacion en la proxima apertura.
+  D) Rebotes RSI(2): si algun bot de tendencia ya esta comprado en ese mercado, el rebote va x1,5 (22,5 €);
+     si no, x0,5 (7,5 €).
+Backtest 1995-hoy (todos los bots): misma ganancia (+1.089 €/ano frente a +1.080 €) y peor caida -707 € frente
+a -817 €. 2020-hoy: ganancia por euro de caida 2,85 frente a 2,50.
+
+Guarda en coordinador_state.json las operaciones cerradas antes de tiempo: los bots diarios dejan de mandarte
+avisos de esas operaciones. El resumen diario usa build() para llevar la cuenta virtual con estas reglas.
+
+Uso:
+  python coordinador.py          # una pasada
+  python coordinador.py --test   # mensaje de prueba
+"""
+import argparse
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+
+import rupturas_bot as rb
+
+STATE = "coordinador_state.json"
+INF = pd.Timestamp("2262-01-01", tz="UTC")
+DAY = pd.Timedelta(days=1)
+REB_UP, REB_DOWN = 1.5, 0.5
+num, send = rb.num, rb.send
+# bots cuyas aperturas pueden mandar cerrar otras operaciones (los diarios, que avisan la víspera)
+TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks", "Rebotes RSI2", "Kevin (impulsos)"}
+FILEBOT = {"Rupturas S1": "rupturas", "Rupturas S5": "rupturas", "Soportes": "soportes", "52 semanas": "max52",
+           "Order Blocks": "ob", "Rebotes RSI2": "rebotes"}
+
+
+def ts(x):
+    if x is None or (isinstance(x, float) and np.isnan(x)):
+        return None
+    t = pd.Timestamp(x)
+    return t.tz_localize("UTC") if t.tzinfo is None else t
+
+
+def day(x):
+    return ts(x).normalize()
+
+
+def build(start=None, cache=None, errors=None):
+    """Todas las operaciones de todos los bots (desde 'start' si se da), con las reglas C y D aplicadas.
+    Devuelve (DataFrame, eventos_C, precios_apertura)."""
+    cache = {} if cache is None else cache
+    errors = [] if errors is None else errors
+
+    def get(sym, ca):
+        if sym not in cache:
+            cache[sym] = rb.fetch(sym, ca)
+        return cache[sym]
+
+    T = []
+    opens = {}
+
+    def add(bot, mkt, kb, dirn, te, tx, entry, stop, status, R, open_R, base_eur, signal):
+        T.append(dict(bot=bot, mercado=mkt, kb=kb, dir=int(dirn), te=ts(te), tx=ts(tx) if tx is not None else INF,
+                      entry=entry, stop=stop, status=status, R=R, open_R=open_R, base=base_eur, senal=ts(signal)))
+
+    mods = {}
+    for name in ("soportes_bot", "ob_bot", "max52_bot", "rebotes_bot"):
+        try:
+            mods[name] = __import__(name)
+        except Exception as e:  # noqa: BLE001
+            errors.append("%s no está en el repo (%s)" % (name, str(e)[:40]))
+    for mkt, sym, cost, ca, icon in rb.MARKETS:
+        try:
+            raw = get(sym, ca)
+        except Exception as e:  # noqa: BLE001
+            errors.append("%s: sin datos (%s)" % (mkt, str(e)[:40]))
+            continue
+        o = raw.open.copy()
+        o.index = o.index.normalize()
+        opens[mkt] = o[~o.index.duplicated(keep="last")]
+        xr = rb.ema_cross_recent(raw)
+        try:
+            d, res, conf = rb.run(raw, cost)
+            xd = rb.ema_cross_recent(d)
+            for strat, (trades, pend, _rr, _am) in res.items():
+                lab = "Rupturas " + strat[:2]
+                for t in trades:
+                    c_ = conf.get(t["signal_bar"], 0) == t["dir"]
+                    add(lab, mkt, "%s|%s|%s" % (mkt, strat[:2], t["signal_bar"].strftime("%Y-%m-%d")), t["dir"],
+                        day(t["entry_bar"]), t["exit_bar"] and day(t["exit_bar"]), t["entry"], t["stop"], t["status"], t["R"],
+                        t.get("open_R"), rb.risk_for(strat, c_, rb.cross_mult(xd, t["signal_bar"], t["dir"])), t["signal_bar"])
+                if pend:
+                    add(lab, mkt, "%s|%s|%s" % (mkt, strat[:2], pend["signal_bar"].strftime("%Y-%m-%d")), pend["dir"],
+                        day(pend["signal_bar"]) + DAY, None, None, None, "señal", None, None, 0.0, pend["signal_bar"])
+        except Exception as e:  # noqa: BLE001
+            errors.append("Rupturas %s: %s" % (mkt, str(e)[:40]))
+        for modname, lab in (("soportes_bot", "Soportes"), ("max52_bot", "52 semanas")):
+            mod = mods.get(modname)
+            if not mod or mkt in getattr(mod, "SKIP", set()):
+                continue
+            try:
+                trades, pend = mod.engine(raw, cost)
+                for t in trades:
+                    add(lab, mkt, "%s|%s" % (mkt, t["signal_bar"].strftime("%Y-%m-%d")), t["dir"], day(t["entry_bar"]),
+                        t["exit_bar"] and day(t["exit_bar"]), t["entry"], t["stop"], t["status"], t["R"], t.get("open_R"),
+                        mod.RISK * rb.cross_mult(xr, t["signal_bar"], t["dir"]), t["signal_bar"])
+                if pend:
+                    add(lab, mkt, "%s|%s" % (mkt, pend["signal_bar"].strftime("%Y-%m-%d")), pend["dir"],
+                        day(pend["signal_bar"]) + DAY, None, None, None, "señal", None, None, 0.0, pend["signal_bar"])
+            except Exception as e:  # noqa: BLE001
+                errors.append("%s %s: %s" % (lab, mkt, str(e)[:40]))
+        ob = mods.get("ob_bot")
+        if ob and mkt not in getattr(ob, "SKIP", set()):
+            try:
+                for s in ob.setups(raw, cost):
+                    if s["status"] in ("abierta", "cerrada"):
+                        add("Order Blocks", mkt, mkt + "|" + s["key"], s["dir"], day(s["fill_bar"]),
+                            s["exit_bar"] and day(s["exit_bar"]), s["entry"], s["stop"], s["status"], s["R"], s.get("open_R"),
+                            ob.RISK * rb.cross_mult(xr, s["bos_bar"], s["dir"]), s["bos_bar"])
+            except Exception as e:  # noqa: BLE001
+                errors.append("Order Blocks %s: %s" % (mkt, str(e)[:40]))
+    rbt = mods.get("rebotes_bot")
+    if rbt:
+        try:
+            spx = get("^GSPC", rbt.US).close
+        except Exception:  # noqa: BLE001
+            spx = None
+        for mkt, sym, cost, ca, icon, stock in rbt.MARKETS:
+            try:
+                raw = get(sym, ca)
+                if mkt not in opens:
+                    o = raw.open.copy()
+                    o.index = o.index.normalize()
+                    opens[mkt] = o[~o.index.duplicated(keep="last")]
+                trades, pend = rbt.engine(raw, cost, spx)
+                for t in trades:
+                    add("Rebotes RSI2", mkt, "%s|%s" % (mkt, t["signal_bar"].strftime("%Y-%m-%d")), 1, day(t["entry_bar"]),
+                        t["exit_bar"] and day(t["exit_bar"]), t["entry"], t["stop"], t["status"], t["R"], t.get("open_R"),
+                        rbt.RISK, t["signal_bar"])
+                if pend:
+                    add("Rebotes RSI2", mkt, "%s|%s" % (mkt, pend["signal_bar"].strftime("%Y-%m-%d")), 1,
+                        day(pend["signal_bar"]) + DAY, None, None, None, "señal", None, None, rbt.RISK, pend["signal_bar"])
+            except Exception as e:  # noqa: BLE001
+                errors.append("Rebotes %s: %s" % (mkt, str(e)[:40]))
+    try:
+        import impulsos_bot as ib
+        for g in ib.KEVIN:
+            try:
+                kd = ib.kevin_fetch(g)
+                last = kd.close.values[-1]
+                for s in ib.kevin_setups(kd, g):
+                    if s["status"] not in ("abierta", "cerrada"):
+                        continue
+                    sg = 1 if s["up"] else -1
+                    op = (last - s["entry"]) * sg / abs(s["entry"] - s["stop"]) if s["status"] == "abierta" else None
+                    add("Kevin (impulsos)", g["name"], g["name"] + "|" + s["key"], sg, day(s["fill"]),
+                        s["exit"] and day(s["exit"]), s["entry"], s["stop"], s["status"], s["R"], op, 10.0, s["placed"])
+            except Exception as e:  # noqa: BLE001
+                errors.append("Kevin %s: %s" % (g["name"], str(e)[:40]))
+    except Exception as e:  # noqa: BLE001
+        errors.append("impulsos_bot no está en el repo (%s)" % str(e)[:40])
+    if os.path.exists("paper_trades.csv"):
+        try:
+            p = pd.read_csv("paper_trades.csv")
+            for _, r in p.iterrows():
+                a_ = str(r["activo"]).split("/")[0]
+                sg = 1 if str(r.get("lado", "LARGO")).upper().startswith("L") else -1
+                ex = r.get("exit_bar")
+                ex = None if pd.isna(ex) else ts(ex)
+                st_ = r["status"]
+                add("Criptos 4h " + str(r["estrategia"]).split()[0], a_,
+                    "%s|%s|%s" % (r["estrategia"], r["activo"], r["entry_bar"]), sg, ts(r["entry_bar"]), ex,
+                    r.get("entry"), r.get("stop"), st_, r["R"] if st_ == "cerrada" else None,
+                    r["R"] if st_ == "abierta" else None, 5.0, ts(r.get("signal_bar", r["entry_bar"])))
+        except Exception as e:  # noqa: BLE001
+            errors.append("Criptos 4h: %s" % str(e)[:40])
+    for a_, sym in (("ETH", "ETH-USD"),):
+        if a_ not in opens:
+            try:
+                o = get(sym, pd.Timedelta(hours=24)).open.copy()
+                o.index = o.index.normalize()
+                opens[a_] = o[~o.index.duplicated(keep="last")]
+            except Exception:  # noqa: BLE001
+                pass
+    df = pd.DataFrame(T)
+    if not len(df):
+        return df, [], opens
+    df["mult"] = 1.0
+    df["early"] = None
+    df["early_by"] = None
+    # D) rebotes: tendencia comprada en ese mercado (cualquier otro bot) en el momento de entrar
+    trend = df[(df.bot != "Rebotes RSI2") & (df.dir == 1) & (df.status.isin(["abierta", "cerrada"]))]
+    for i in df.index[df.bot == "Rebotes RSI2"]:
+        r = df.loc[i]
+        q = trend[(trend.mercado == r.mercado) & (trend.te <= r.te) & (trend.tx > r.te)]
+        df.at[i, "mult"] = REB_UP if len(q) else REB_DOWN
+        df.at[i, "trend_by"] = q.bot.iloc[0] if len(q) else None
+    # C) cierre si un bot diario abre en contra (incluye señales para mañana)
+    trig = df[df.bot.isin(TRIGGERS) & df.status.isin(["abierta", "cerrada", "señal"])]
+    events = []
+    for i in df.index[df.status.isin(["abierta", "cerrada"])]:
+        r = df.loc[i]
+        q = trig[(trig.mercado == r.mercado) & (trig.dir == -r.dir) & (trig.te > r.te) & (trig.te < r.tx)]
+        if not len(q):
+            continue
+        b = q.sort_values("te").iloc[0]
+        px = opens.get(r.mercado, pd.Series(dtype=float)).get(b.te, np.nan)
+        df.at[i, "early"] = b.te
+        df.at[i, "early_by"] = b.bot
+        events.append(dict(i=i, by=b.bot, by_kb=b.kb, when=b.te, px=px))
+        if not np.isnan(px) and r.entry is not None and r.stop is not None and abs(r.entry - r.stop) > 0:
+            df.at[i, "R"] = (px - r.entry) * r.dir / abs(r.entry - r.stop)
+            df.at[i, "status"] = "cerrada"
+            df.at[i, "tx"] = b.te
+            df.at[i, "open_R"] = None
+    df["eur_riesgo"] = df.base * df.mult
+    if start is not None:
+        df = df[df.senal >= start]
+    return df, events, opens
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--test", action="store_true")
+    a = ap.parse_args()
+    if a.test:
+        sys.exit(0 if send("🧭 Prueba: el coordinador de bots funciona.") else 1)
+    first = not os.path.exists(STATE)
+    st = json.load(open(STATE)) if not first else {"start": datetime.now(timezone.utc).isoformat(), "sent": [], "closed": {}}
+    start = pd.Timestamp(st["start"])
+    if first:
+        send("🧭 Coordinador en marcha: cada noche miraré las posiciones de todos tus bots. Si un bot diario abre en "
+             "contra de algo que tienes abierto, te avisaré para cerrarlo; y te diré el tamaño de cada rebote "
+             "(x1,5 si ya hay una tendencia comprada, x0,5 si no).")
+    sent, closed = set(st["sent"]), {k: set(v) for k, v in st.get("closed", {}).items()}
+    errors = []
+    df, events, opens = build(None, errors=errors)
+    msgs = []
+    for ev in events:
+        r = df.loc[ev["i"]]
+        if ev["when"] < start.normalize():
+            continue
+        key = "c|%s|%s" % (r.bot, r.kb)
+        fb = FILEBOT.get(r.bot)
+        if fb:
+            closed.setdefault(fb, set()).add(r.kb)
+        if key in sent:
+            continue
+        lado = "compra" if r.dir == 1 else "venta"
+        nuevo = "venta" if r.dir == 1 else "compra"
+        cuando = "en la próxima apertura" if np.isnan(ev["px"]) else "(apertura del %s, a %s)" % (
+            ev["when"].strftime("%d/%m"), num(ev["px"]))
+        msgs.append((key, "🔁 CIERRA tu %s de %s en %s %s: el bot %s acaba de dar una %s en ese mercado. "
+                     "Entrada %s." % (lado, r.bot, r.mercado, cuando, ev["by"], nuevo,
+                                      num(r.entry) if r.entry is not None else "—")))
+    for i in df.index[df.bot == "Rebotes RSI2"]:
+        r = df.loc[i]
+        if r.te < start.normalize() or r.status not in ("señal", "abierta"):
+            continue
+        key = "d|" + r.kb
+        if key in sent:
+            continue
+        if r.mult > 1:
+            txt = "⭐ con tendencia comprada (%s) → riesgo x1,5 = %s €" % (r.get("trend_by"), num(r.eur_riesgo, 1))
+        else:
+            txt = "sin tendencia comprada en ese mercado → riesgo x0,5 = %s €" % num(r.eur_riesgo, 1)
+        msgs.append((key, "🔄 Ajuste para el rebote de %s: %s. Calcula el tamaño con ese riesgo." % (r.mercado, txt)))
+    for key, m in msgs:
+        if send(m):
+            sent.add(key)
+    st.update(sent=sorted(sent)[-3000:], closed={k: sorted(v)[-500:] for k, v in closed.items()})
+    json.dump(st, open(STATE, "w"))
+    if errors:
+        print("Avisos:", "; ".join(errors[:5]))
+    print("Pasada completada: %d avisos." % len(msgs))
+
+
+if __name__ == "__main__":
+    main()

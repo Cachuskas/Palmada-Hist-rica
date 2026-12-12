@@ -7,6 +7,7 @@ en euros de cada operacion que cierran los bots, con el mismo riesgo que dicen s
   (en S1, Soportes, OB y 52 semanas: x2 con cruce de EMAs 12/26 reciente, x0,8 sin el),
   Rebotes RSI(2) (15 €), Kevin/impulsos (10 €) y Criptos 4h S1-S5 (5 €).
 Solo cuentan las operaciones cuya senal es posterior al inicio de la cuenta. No opera nada: todo es simulado.
+Aplica las reglas del coordinador: cierres cuando un bot diario abre en contra y rebotes x1,5 / x0,5.
 
 Mensaje diario: saldo, ganancia desde el inicio y desde el ultimo resumen, flotante de las abiertas, peor caida,
 operaciones abiertas por bot, total de operaciones, % de acierto, ranking de estrategias, mejor y peor
@@ -41,114 +42,13 @@ def eur(x, sign=True):
 
 
 def collect(start):
-    """Lista de operaciones (cerradas y abiertas) de todos los bots con senal desde 'start'."""
-    rows, errors, cache = [], [], {}
-
-    def get(sym, ca):
-        if sym not in cache:
-            cache[sym] = rb.fetch(sym, ca)
-        return cache[sym]
-
-    def add(bot, mkt, sig, t, risk_e, status, R=None, open_R=None, exit_=None):
-        if pd.Timestamp(sig) < start:
-            return
-        rows.append(dict(bot=bot, mercado=mkt, senal=pd.Timestamp(sig), status=status, eur_riesgo=risk_e,
-                         R=R, open_R=open_R, cierre=pd.Timestamp(exit_) if exit_ is not None else None))
-
-    # ---------- bots diarios que comparten mercados con rupturas
-    mods = {}
-    for name in ("soportes_bot", "ob_bot", "max52_bot", "rebotes_bot"):
-        try:
-            mods[name] = __import__(name)
-        except Exception as e:  # noqa: BLE001
-            errors.append("%s no está en el repo (%s)" % (name, str(e)[:40]))
-    for mkt, sym, cost, ca, icon in rb.MARKETS:
-        try:
-            raw = get(sym, ca)
-        except Exception as e:  # noqa: BLE001
-            errors.append("%s: sin datos (%s)" % (mkt, str(e)[:40]))
-            continue
-        xr = rb.ema_cross_recent(raw)
-        try:
-            d, res, conf = rb.run(raw, cost)
-            xd = rb.ema_cross_recent(d)
-            for strat, (trades, _p, _rr, _am) in res.items():
-                for t in trades:
-                    c = conf.get(t["signal_bar"], 0) == t["dir"]
-                    add("Rupturas " + strat[:2], mkt, t["signal_bar"], t,
-                        rb.risk_for(strat, c, rb.cross_mult(xd, t["signal_bar"], t["dir"])),
-                        t["status"], t["R"], t.get("open_R"), t["exit_bar"])
-        except Exception as e:  # noqa: BLE001
-            errors.append("Rupturas %s: %s" % (mkt, str(e)[:40]))
-        if "soportes_bot" in mods:
-            try:
-                for t in mods["soportes_bot"].engine(raw, cost)[0]:
-                    add("Soportes", mkt, t["signal_bar"], t, SOPORTES * rb.cross_mult(xr, t["signal_bar"], t["dir"]), t["status"], t["R"], t.get("open_R"), t["exit_bar"])
-            except Exception as e:  # noqa: BLE001
-                errors.append("Soportes %s: %s" % (mkt, str(e)[:40]))
-        ob = mods.get("ob_bot")
-        if ob and mkt not in getattr(ob, "SKIP", set()):
-            try:
-                for s in ob.setups(raw, cost):
-                    if s["status"] in ("abierta", "cerrada"):
-                        add("Order Blocks", mkt, s["bos_bar"], s, OB * rb.cross_mult(xr, s["bos_bar"], s["dir"]), s["status"], s["R"], s.get("open_R"), s["exit_bar"])
-            except Exception as e:  # noqa: BLE001
-                errors.append("Order Blocks %s: %s" % (mkt, str(e)[:40]))
-        mb = mods.get("max52_bot")
-        if mb and mkt not in getattr(mb, "SKIP", set()):
-            try:
-                for t in mb.engine(raw, cost)[0]:
-                    add("52 semanas", mkt, t["signal_bar"], t, MAX52 * rb.cross_mult(xr, t["signal_bar"], t["dir"]), t["status"], t["R"], t.get("open_R"), t["exit_bar"])
-            except Exception as e:  # noqa: BLE001
-                errors.append("52 semanas %s: %s" % (mkt, str(e)[:40]))
-    # ---------- rebotes (tiene su propia lista de mercados)
-    rbt = mods.get("rebotes_bot")
-    if rbt:
-        try:
-            spx = get("^GSPC", rbt.US).close
-        except Exception:  # noqa: BLE001
-            spx = None
-        for mkt, sym, cost, ca, icon, stock in rbt.MARKETS:
-            try:
-                for t in rbt.engine(get(sym, ca), cost, spx)[0]:
-                    add("Rebotes RSI2", mkt, t["signal_bar"], t, REBOTES, t["status"], t["R"], t.get("open_R"), t["exit_bar"])
-            except Exception as e:  # noqa: BLE001
-                errors.append("Rebotes %s: %s" % (mkt, str(e)[:40]))
-    # ---------- Kevin (impulsos)
-    try:
-        import impulsos_bot as ib
-        for g in ib.KEVIN:
-            try:
-                kd = ib.kevin_fetch(g)
-                last = kd.close.values[-1]
-                for s in ib.kevin_setups(kd, g):
-                    if s["status"] not in ("abierta", "cerrada"):
-                        continue
-                    sg = 1 if s["up"] else -1
-                    op = (last - s["entry"]) * sg / abs(s["entry"] - s["stop"]) if s["status"] == "abierta" else None
-                    add("Kevin (impulsos)", g["name"], s["placed"], s, KEVIN, s["status"], s["R"], op, s["exit"])
-            except Exception as e:  # noqa: BLE001
-                errors.append("Kevin %s: %s" % (g["name"], str(e)[:40]))
-    except Exception as e:  # noqa: BLE001
-        errors.append("impulsos_bot no está en el repo (%s)" % str(e)[:40])
-    # ---------- criptos 4h (lo que guarda paper_bot.py)
-    if os.path.exists("paper_trades.csv"):
-        try:
-            p = pd.read_csv("paper_trades.csv")
-            for _, r in p.iterrows():
-                ent = pd.Timestamp(r["entry_bar"])
-                ent = ent.tz_localize("UTC") if ent.tzinfo is None else ent
-                ex = r.get("exit_bar")
-                ex = None if pd.isna(ex) else pd.Timestamp(ex)
-                if ex is not None and ex.tzinfo is None:
-                    ex = ex.tz_localize("UTC")
-                st = r["status"]
-                add("Criptos 4h " + str(r["estrategia"]).split()[0], str(r["activo"]).split("/")[0], ent, None,
-                    CRYPTO_RISK, st, r["R"] if st == "cerrada" else None, r["R"] if st == "abierta" else None, ex)
-        except Exception as e:  # noqa: BLE001
-            errors.append("Criptos 4h: %s" % str(e)[:40])
-    df = pd.DataFrame(rows)
+    """Operaciones de todos los bots desde 'start', con las reglas del coordinador (cierres y tamaño de rebotes)."""
+    import coordinador as co
+    errors = []
+    df, _ev, _op = co.build(start, errors=errors)
     if len(df):
+        df = df[df.status.isin(["abierta", "cerrada"])].copy()
+        df["cierre"] = df.tx.where(df.status == "cerrada")
         df["eur"] = np.where(df.status == "cerrada", df.R.astype(float) * df.eur_riesgo, np.nan)
         df["flot"] = np.where(df.status == "abierta", df.open_R.astype(float).fillna(0) * df.eur_riesgo, 0.0)
     return df, errors
