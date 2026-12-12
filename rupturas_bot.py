@@ -122,6 +122,32 @@ def rsi21_prev(d):
     return (100 - 100 / (1 + up / dn)).shift(1)          # RSI del dia anterior ya cerrado
 
 
+BOOST, CUT, CROSS_DAYS = 2.0, 0.8, 10     # riesgo x2 con cruce de EMAs 12/26 reciente, x0,8 sin el
+
+
+def ema_cross_recent(d):
+    """(up, dn): Series booleanas; True si la EMA 12 cruzó la EMA 26 en esa dirección en las últimas 10 velas
+    (incluida la de hoy). Solo usa datos hasta cada vela."""
+    e12 = d.close.ewm(span=12, adjust=False).mean()
+    e26 = d.close.ewm(span=26, adjust=False).mean()
+    x = np.sign(e12 - e26).diff()
+    up = (x > 0).astype(int).rolling(CROSS_DAYS, min_periods=1).max().astype(bool)
+    dn = (x < 0).astype(int).rolling(CROSS_DAYS, min_periods=1).max().astype(bool)
+    return up, dn
+
+
+def cross_mult(flags, ts, dirn):
+    """Multiplicador de riesgo: 2 si hubo cruce de EMAs 12/26 reciente a favor, 0,8 si no."""
+    up, dn = flags
+    f = (up if dirn == 1 else dn).get(ts, False)
+    return BOOST if bool(f) else CUT
+
+
+def cross_line(mult):
+    return ("⭐ Cruce de EMAs 12/26 reciente a favor → riesgo x2" if mult > 1 else
+            "Sin cruce de EMAs 12/26 reciente → riesgo x0,8")
+
+
 def confluence(d):
     """Serie +1/-1/0: direccion en la que el impulso dominante Y el RSI 21 de Kevin estan de acuerdo."""
     imp, r = impulse_state(d), rsi21_prev(d)
@@ -253,15 +279,23 @@ def size_line(mkt, dist, price, risk=RISK_EUR):
     return "Para arriesgar %s € usa %s € por punto" % (num(risk, 1), num(risk / dist, 3))
 
 
-def msg_signal(mkt, icon, strat, p, rr, conf=False):
+def risk_for(strat, conf, mult):
+    """Euros de riesgo: confluencia 7,5 / normal 2,5; en S1 ademas x2 o x0,8 segun el cruce de EMAs."""
+    base = RISK_CONF if conf else RISK_NORMAL
+    return base * (mult if strat.startswith("S1") else 1.0)
+
+
+def msg_signal(mkt, icon, strat, p, rr, conf=False, mult=1.0):
     lado = "🟢 COMPRA" if p["dir"] == 1 else "🔴 VENTA"
     dist = p["stop_dist"]
     ref = p["ref_price"]
-    risk = RISK_CONF if conf else RISK_NORMAL
-    return "\n".join([
-        "%s Ruptura diaria · %s (simulado)" % (icon, mkt),
-        ("⭐ CONFLUENCIA: impulso dominante y RSI 21 a favor → arriesga %s € (0,75 %%)" % num(risk, 1)) if conf else
-        ("Normal: sin confluencia → arriesga %s € (0,25 %%)" % num(risk, 1)),
+    risk = risk_for(strat, conf, mult)
+    lines = ["%s Ruptura diaria · %s (simulado)" % (icon, mkt),
+             ("⭐ CONFLUENCIA: impulso dominante y RSI 21 a favor" if conf else "Normal: sin confluencia")]
+    if strat.startswith("S1"):
+        lines.append(cross_line(mult))
+    lines.append("👉 Arriesga %s €" % num(risk, 1))
+    return "\n".join(lines + [
         "",
         "Señal %s: %s a mercado en la próxima apertura" % (strat.split()[0], lado),
         "SL inicial a %s de tu precio de entrada (referencia con el cierre %s: SL ≈ %s)" % (
@@ -308,6 +342,7 @@ def main():
         try:
             raw = from_csv(a.csv[k]) if a.csv else fetch(sym, close_after)
             d, res, cf = run(raw, cost)
+            xf = ema_cross_recent(d)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))
             continue
@@ -327,16 +362,18 @@ def main():
             if pending and pending["signal_bar"] + close_after >= start:
                 key = "s|" + base + pending["signal_bar"].strftime("%Y-%m-%d")
                 pc = cf.get(pending["signal_bar"], 0) == pending["dir"]
-                if key not in sent and send(msg_signal(mkt, icon, strat, pending, rr, pc)):
+                pm = cross_mult(xf, pending["signal_bar"], pending["dir"])
+                if key not in sent and send(msg_signal(mkt, icon, strat, pending, rr, pc, pm)):
                     sent.add(key)
             for t in trades:
                 if t["signal_bar"] + close_after < start:
                     continue
                 kb = base + t["signal_bar"].strftime("%Y-%m-%d")
                 tc = cf.get(t["signal_bar"], 0) == t["dir"]
+                tm = cross_mult(xf, t["signal_bar"], t["dir"])
                 if "s|" + kb not in sent:      # la senal llego sin avisar (p. ej. una pasada perdida): avisa igual
                     p_ = dict(dir=t["dir"], stop_dist=t["risk"], ref_price=t["entry"], signal_bar=t["signal_bar"], atr=t["atr"])
-                    if send(msg_signal(mkt, icon, strat, p_, rr, tc)):
+                    if send(msg_signal(mkt, icon, strat, p_, rr, tc, tm)):
                         sent.add("s|" + kb)
                 if "e|" + kb not in sent and send(msg_entry(mkt, icon, strat, t)):
                     sent.add("e|" + kb)
@@ -351,11 +388,11 @@ def main():
                     stops.pop(kb, None)
                     if "c|" + kb not in sent and send(msg_close(mkt, icon, strat, t)):
                         sent.add("c|" + kb)
-                    risk_e = RISK_CONF if tc else RISK_NORMAL
+                    risk_e = risk_for(strat, tc, tm)
                     rows.append({"mercado": mkt, "estrategia": strat[:2], "lado": "compra" if t["dir"] == 1 else "venta",
                                  "senal": t["signal_bar"].date(), "entrada": round(t["entry"], 4),
                                  "sl_inicial": round(t["stop"], 4), "cierre": t["exit_bar"].date(), "motivo": t["motivo"],
-                                 "R": round(t["R"], 3), "confluencia": bool(tc), "riesgo_eur": risk_e,
+                                 "R": round(t["R"], 3), "confluencia": bool(tc), "cruce_emas": tm > 1, "riesgo_eur": risk_e,
                                  "resultado_eur": round(t["R"] * risk_e, 2)})
     if a.backtest:
         if BT:

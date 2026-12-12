@@ -119,12 +119,14 @@ def engine(d, cost):
     return out, None
 
 
-def msg_signal(mkt, icon, p):
+def msg_signal(mkt, icon, p, mult=1.0):
+    risk = RISK * mult
     lado = "🟢 COMPRA" if p["dir"] == 1 else "🔴 VENTA"
     dist = abs(p["ref_price"] - p["stop_ref"])
     return "\n".join([
         "%s Soporte/resistencia · %s (simulado)" % (icon, mkt),
-        "Arriesga %s € (0,5 %%)" % num(RISK, 1),
+        rb.cross_line(mult),
+        "👉 Arriesga %s €" % num(risk, 1),
         "",
         "Señal: %s a mercado en la próxima apertura" % lado,
         "Ha cerrado %s de la %s en %s." % ("por encima" if p["dir"] == 1 else "por debajo",
@@ -133,7 +135,7 @@ def msg_signal(mkt, icon, p):
             num(p["stop_ref"]), num(dist), num(p["ref_price"])),
         "Sin TP: stop dinámico a %s (3 ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
             num(3 * p["atr"]), num(3 * p["atr"], 0)),
-        size_line(mkt, dist, p["ref_price"], RISK),
+        size_line(mkt, dist, p["ref_price"], risk),
         "",
         "Por qué: rotura de un nivel con al menos 2 giros, a favor de la EMA 200. Acierta ~1 de cada 4, "
         "pero las buenas suelen ser grandes. Solo en demo.",
@@ -160,6 +162,7 @@ def main():
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
             trades, pending = engine(d, cost)
+            xf = rb.ema_cross_recent(d)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))
             continue
@@ -173,16 +176,17 @@ def main():
         base = mkt + "|"
         if pending and pending["signal_bar"] + close_after >= start:
             key = "s|" + base + pending["signal_bar"].strftime("%Y-%m-%d")
-            if key not in sent and send(msg_signal(mkt, icon, pending)):
+            if key not in sent and send(msg_signal(mkt, icon, pending, rb.cross_mult(xf, pending["signal_bar"], pending["dir"]))):
                 sent.add(key)
         for t in trades:
             if t["signal_bar"] + close_after < start:
                 continue
             kb = base + t["signal_bar"].strftime("%Y-%m-%d")
+            tm = rb.cross_mult(xf, t["signal_bar"], t["dir"])
             if "s|" + kb not in sent:
                 p_ = dict(dir=t["dir"], level=t["level"], stop_ref=t["stop"], ref_price=t["entry"],
                           signal_bar=t["signal_bar"], atr=t["atr"])
-                if send(msg_signal(mkt, icon, p_)):
+                if send(msg_signal(mkt, icon, p_, tm)):
                     sent.add("s|" + kb)
             if "e|" + kb not in sent and send("%s %s · ✅ Entrada simulada a %s (apertura del %s). SL inicial %s · "
                                                "sin TP (stop dinámico)." % (icon, mkt, num(t["entry"]),
@@ -205,7 +209,7 @@ def main():
                              "senal": t["signal_bar"].date(), "nivel": round(t["level"], 4),
                              "entrada": round(t["entry"], 4), "sl_inicial": round(t["stop"], 4),
                              "cierre": t["exit_bar"].date(), "motivo": t["motivo"], "R": round(t["R"], 3),
-                             "riesgo_eur": RISK, "resultado_eur": round(t["R"] * RISK, 2)})
+                             "riesgo_eur": RISK * tm, "resultado_eur": round(t["R"] * RISK * tm, 2)})
     if a.backtest:
         b = pd.DataFrame(allR, columns=["t", "R"])
         for lab, x in [("todo el historico", b), ("2020-hoy", b[b.t >= pd.Timestamp("2020-01-01", tz="UTC")])]:

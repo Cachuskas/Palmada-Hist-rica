@@ -149,17 +149,19 @@ def setups(d, cost):
     return out
 
 
-def msg_order(mkt, icon, s):
+def msg_order(mkt, icon, s, mult=1.0):
+    risk = RISK * mult
     lado = "🟢 COMPRA" if s["dir"] == 1 else "🔴 VENTA"
     return "\n".join([
         "%s Order Block · %s (simulado)" % (icon, mkt),
-        "Arriesga %s € (0,5 %%)" % num(RISK, 1),
+        rb.cross_line(mult),
+        "👉 Arriesga %s €" % num(risk, 1),
         "",
         "Pon la orden limitada: %s en %s" % (lado, num(s["entry"])),
         "Order Block: %s – %s · SL %s (al otro lado del OB)" % (num(s["ob_bot"]), num(s["ob_top"]), num(s["stop"])),
         "Sin TP: stop dinámico a %s (3 ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
             num(3 * s["atr"]), num(3 * s["atr"], 0)),
-        size_line(mkt, s["risk"], s["entry"], RISK),
+        size_line(mkt, s["risk"], s["entry"], risk),
         "Válida hasta el %s. Quítala si una vela cierra %s de %s." % (
             s["until"].strftime("%d/%m"), "por debajo" if s["dir"] == 1 else "por encima",
             num(s["ob_bot"] if s["dir"] == 1 else s["ob_top"])),
@@ -191,6 +193,7 @@ def main():
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
             ss = setups(d, cost)
+            xf = rb.ema_cross_recent(d)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))
             continue
@@ -205,7 +208,8 @@ def main():
             if s["bos_bar"] + close_after < start:
                 continue
             kb = mkt + "|" + s["key"]
-            if "o|" + kb not in sent and send(msg_order(mkt, icon, s)):
+            tm = rb.cross_mult(xf, s["bos_bar"], s["dir"])
+            if "o|" + kb not in sent and send(msg_order(mkt, icon, s, tm)):
                 sent.add("o|" + kb)
             if s["status"] == "anulada":
                 if "x|" + kb not in sent and send("%s %s · ⛔ Orden de Order Block anulada: %s. Si la tenías puesta, "
@@ -232,7 +236,7 @@ def main():
                 rows.append({"mercado": mkt, "lado": "compra" if s["dir"] == 1 else "venta",
                              "bos": s["bos_bar"].date(), "entrada": round(s["entry"], 4), "sl_inicial": round(s["stop"], 4),
                              "ejecutada": s["fill_bar"].date(), "cierre": s["exit_bar"].date(), "motivo": s["motivo"],
-                             "R": round(s["R"], 3), "riesgo_eur": RISK, "resultado_eur": round(s["R"] * RISK, 2)})
+                             "R": round(s["R"], 3), "riesgo_eur": RISK * tm, "resultado_eur": round(s["R"] * RISK * tm, 2)})
     if a.backtest:
         b = pd.DataFrame(allR, columns=["t", "R"])
         for lab, x in [("todo el historico", b), ("2020-hoy", b[b.t >= pd.Timestamp("2020-01-01", tz="UTC")])]:

@@ -3,7 +3,8 @@ CUENTA VIRTUAL + RESUMEN DIARIO de todos los bots -> Telegram (sobre las 23:00 d
 
 Lleva una cuenta simulada que empieza con 1.000 € el dia que se pone en marcha y le suma o resta el resultado
 en euros de cada operacion que cierran los bots, con el mismo riesgo que dicen sus avisos:
-  Rupturas S1/S5 (2,5 € o 7,5 € con confluencia), Soportes (5 €), Order Blocks (5 €), 52 semanas (5 €),
+  Rupturas S1/S5 (2,5 € o 7,5 € con confluencia), Soportes (5 €), Order Blocks (5 €), 52 semanas (5 €)
+  (en S1, Soportes, OB y 52 semanas: x2 con cruce de EMAs 12/26 reciente, x0,8 sin el),
   Rebotes RSI(2) (15 €), Kevin/impulsos (10 €) y Criptos 4h S1-S5 (5 €).
 Solo cuentan las operaciones cuya senal es posterior al inicio de la cuenta. No opera nada: todo es simulado.
 
@@ -67,19 +68,22 @@ def collect(start):
         except Exception as e:  # noqa: BLE001
             errors.append("%s: sin datos (%s)" % (mkt, str(e)[:40]))
             continue
+        xr = rb.ema_cross_recent(raw)
         try:
             d, res, conf = rb.run(raw, cost)
+            xd = rb.ema_cross_recent(d)
             for strat, (trades, _p, _rr, _am) in res.items():
                 for t in trades:
                     c = conf.get(t["signal_bar"], 0) == t["dir"]
-                    add("Rupturas " + strat[:2], mkt, t["signal_bar"], t, rb.RISK_CONF if c else rb.RISK_NORMAL,
+                    add("Rupturas " + strat[:2], mkt, t["signal_bar"], t,
+                        rb.risk_for(strat, c, rb.cross_mult(xd, t["signal_bar"], t["dir"])),
                         t["status"], t["R"], t.get("open_R"), t["exit_bar"])
         except Exception as e:  # noqa: BLE001
             errors.append("Rupturas %s: %s" % (mkt, str(e)[:40]))
         if "soportes_bot" in mods:
             try:
                 for t in mods["soportes_bot"].engine(raw, cost)[0]:
-                    add("Soportes", mkt, t["signal_bar"], t, SOPORTES, t["status"], t["R"], t.get("open_R"), t["exit_bar"])
+                    add("Soportes", mkt, t["signal_bar"], t, SOPORTES * rb.cross_mult(xr, t["signal_bar"], t["dir"]), t["status"], t["R"], t.get("open_R"), t["exit_bar"])
             except Exception as e:  # noqa: BLE001
                 errors.append("Soportes %s: %s" % (mkt, str(e)[:40]))
         ob = mods.get("ob_bot")
@@ -87,14 +91,14 @@ def collect(start):
             try:
                 for s in ob.setups(raw, cost):
                     if s["status"] in ("abierta", "cerrada"):
-                        add("Order Blocks", mkt, s["bos_bar"], s, OB, s["status"], s["R"], s.get("open_R"), s["exit_bar"])
+                        add("Order Blocks", mkt, s["bos_bar"], s, OB * rb.cross_mult(xr, s["bos_bar"], s["dir"]), s["status"], s["R"], s.get("open_R"), s["exit_bar"])
             except Exception as e:  # noqa: BLE001
                 errors.append("Order Blocks %s: %s" % (mkt, str(e)[:40]))
         mb = mods.get("max52_bot")
         if mb and mkt not in getattr(mb, "SKIP", set()):
             try:
                 for t in mb.engine(raw, cost)[0]:
-                    add("52 semanas", mkt, t["signal_bar"], t, MAX52, t["status"], t["R"], t.get("open_R"), t["exit_bar"])
+                    add("52 semanas", mkt, t["signal_bar"], t, MAX52 * rb.cross_mult(xr, t["signal_bar"], t["dir"]), t["status"], t["R"], t.get("open_R"), t["exit_bar"])
             except Exception as e:  # noqa: BLE001
                 errors.append("52 semanas %s: %s" % (mkt, str(e)[:40]))
     # ---------- rebotes (tiene su propia lista de mercados)
