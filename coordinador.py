@@ -178,6 +178,18 @@ def build(start=None, cache=None, errors=None):
                     r["R"] if st_ == "abierta" else None, 5.0, ts(r.get("signal_bar", r["entry_bar"])))
         except Exception as e:  # noqa: BLE001
             errors.append("Criptos 4h: %s" % str(e)[:40])
+    try:
+        import turtle_bot as tt
+        for mkt, sym, cost, ca, icon in rb.MARKETS:
+            try:
+                for t in tt.engine(get(sym, ca), cost)[0]:
+                    add("Turtle", mkt, "%s|%s" % (mkt, t["start"].strftime("%Y-%m-%d")), t["dir"], day(t["start"]),
+                        t["exit_bar"] and day(t["exit_bar"]), t["units"][0][1], t["stop"], t["status"], t["R"],
+                        t.get("open_R"), tt.RISK_UNIT, t["start"])
+            except Exception as e:  # noqa: BLE001
+                errors.append("Turtle %s: %s" % (mkt, str(e)[:40]))
+    except Exception:  # noqa: BLE001
+        pass
     for a_, sym in (("ETH", "ETH-USD"),):
         if a_ not in opens:
             try:
@@ -193,7 +205,7 @@ def build(start=None, cache=None, errors=None):
     df["early"] = None
     df["early_by"] = None
     # D) rebotes: tendencia comprada en ese mercado (cualquier otro bot) en el momento de entrar
-    trend = df[(df.bot != "Rebotes RSI2") & (df.dir == 1) & (df.status.isin(["abierta", "cerrada"]))]
+    trend = df[(~df.bot.isin(["Rebotes RSI2", "Turtle"])) & (df.dir == 1) & (df.status.isin(["abierta", "cerrada"]))]
     for i in df.index[df.bot == "Rebotes RSI2"]:
         r = df.loc[i]
         q = trend[(trend.mercado == r.mercado) & (trend.te <= r.te) & (trend.tx > r.te)]
@@ -202,7 +214,7 @@ def build(start=None, cache=None, errors=None):
     # C) cierre si un bot diario abre en contra (incluye señales para mañana)
     trig = df[df.bot.isin(TRIGGERS) & df.status.isin(["abierta", "cerrada", "señal"])]
     events = []
-    for i in df.index[df.status.isin(["abierta", "cerrada"])]:
+    for i in df.index[df.status.isin(["abierta", "cerrada"]) & (df.bot != "Turtle")]:
         r = df.loc[i]
         q = trig[(trig.mercado == r.mercado) & (trig.dir == -r.dir) & (trig.te > r.te) & (trig.te < r.tx)]
         if not len(q):
