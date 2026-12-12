@@ -32,6 +32,7 @@ import pandas as pd
 import rupturas_bot as rb
 
 RISK = 5.0
+SKIP = {"IBEX 35", "DAX"}       # en estos dos el Order Block no ha funcionado en el backtest
 K, VALID, TRAIL_ATR, MAX_BARS = 3, 20, 3.0, 120
 STATE, TRADES = "ob_state.json", "ob_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
@@ -163,16 +164,18 @@ def main():
     ap.add_argument("--csv", nargs="+", help="solo para pruebas: archivos diarios en el orden de rb.MARKETS")
     a = ap.parse_args()
     if a.test:
-        sys.exit(0 if send("🧱 Prueba: el bot de Order Blocks (14 mercados) funciona.") else 1)
+        sys.exit(0 if send("🧱 Prueba: el bot de Order Blocks (15 mercados) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
     start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))
     if first and not a.backtest:
         send("🧱 Bot de Order Blocks en marcha (simulado): retesteos de Order Blocks a favor de la tendencia semanal en "
-             "velas diarias, en los mismos 14 mercados, con stop dinámico y 5 € por operación. Te avisaré de cuándo poner "
+             "velas diarias, en 15 mercados, con stop dinámico y 5 € por operación. Te avisaré de cuándo poner "
              "y quitar cada orden limitada, de su ejecución y de su cierre, y de los stops que haya que mover.")
     rows, moves, allR = [], [], []
     for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):
+        if mkt in SKIP:
+            continue
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
             ss = setups(d, cost)

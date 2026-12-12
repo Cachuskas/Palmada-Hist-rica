@@ -53,6 +53,9 @@ MARKETS = [  # nombre, simbolo Yahoo, coste por lado, cierre de la vela diaria r
     ("APPLE", "AAPL", 0.0005, pd.Timedelta(hours=6, minutes=35), "🍎"),
     ("AMAZON", "AMZN", 0.0005, pd.Timedelta(hours=6, minutes=35), "📦"),
     ("NVIDIA", "NVDA", 0.0005, pd.Timedelta(hours=6, minutes=35), "🟩"),
+    ("NIKKEI 225", "^N225", 0.00008, pd.Timedelta(hours=6, minutes=35), "🇯🇵"),   # 9:00-15:30 Tokio
+    ("IBEX 35", "^IBEX", 0.00008, pd.Timedelta(hours=8, minutes=35), "🇪🇸"),      # 9:00-17:30 Madrid
+    ("DAX", "^GDAXI", 0.00008, pd.Timedelta(hours=8, minutes=35), "🇩🇪"),         # 9:00-17:30 Fráncfort
 ]
 CRYPTO = ("BTC", "SOL", "XRP", "BNB")
 STOCKS = ("APPLE", "AMAZON", "NVIDIA")
@@ -292,7 +295,7 @@ def main():
     ap.add_argument("--csv", nargs="+", help="solo para pruebas: archivos diarios en el orden de MARKETS")
     a = ap.parse_args()
     if a.test:
-        sys.exit(0 if send("📊 Prueba: el bot de rupturas diarias (14 mercados, stop dinámico) funciona.") else 1)
+        sys.exit(0 if send("📊 Prueba: el bot de rupturas diarias (17 mercados, stop dinámico) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
     start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))

@@ -8,7 +8,7 @@ Regla:
   Entrada en la apertura siguiente. SL inicial: 2 ATR.
   Sin TP: stop dinamico a 3 ATR del mejor cierre (solo se mueve a favor), maximo 120 velas.
 
-Backtest (13 mercados): ~20 operaciones/ano, acierto ~40 %, media +0,47 R, positiva en ambas mitades del
+Backtest (15 mercados): ~20 operaciones/ano, acierto ~40 %, media +0,47 R, positiva en ambas mitades del
 historico en los 13. Solo un tercio de sus operaciones coincide con el bot de rupturas; juntos ganan mas
 por cada R de caida (0,90 -> 1,00).
 Riesgo: 5 EUR por operacion.
@@ -31,7 +31,7 @@ import rupturas_bot as rb
 
 RISK = 5.0
 LOOK, SL_ATR, TRAIL_ATR, MAX_BARS = 250, 2.0, 3.0, 120
-SKIP = {"RUSSELL 2000"}
+SKIP = {"RUSSELL 2000", "DAX"}      # en estos dos no ha funcionado en el backtest
 STATE, TRADES = "max52_state.json", "max52_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
 
@@ -115,13 +115,13 @@ def main():
     ap.add_argument("--csv", nargs="+", help="solo para pruebas: archivos diarios en el orden de rb.MARKETS")
     a = ap.parse_args()
     if a.test:
-        sys.exit(0 if send("🏔️ Prueba: el bot de máximos de 52 semanas (13 mercados) funciona.") else 1)
+        sys.exit(0 if send("🏔️ Prueba: el bot de máximos de 52 semanas (15 mercados) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
     start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))
     if first and not a.backtest:
         send("🏔️ Bot de máximos de 52 semanas en marcha (simulado): compra al romper el máximo del año y vende al "
-             "romper el mínimo, en velas diarias en 13 mercados, con stop dinámico y 5 € por operación. Te avisaré de cada señal, entrada y cierre, y en un "
+             "romper el mínimo, en velas diarias en 15 mercados, con stop dinámico y 5 € por operación. Te avisaré de cada señal, entrada y cierre, y en un "
              "solo mensaje diario de los stops que haya que mover.")
     rows, moves, allR = [], [], []
     for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):

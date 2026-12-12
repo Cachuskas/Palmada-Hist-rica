@@ -147,13 +147,13 @@ def main():
     ap.add_argument("--csv", nargs="+", help="solo para pruebas: archivos diarios en el orden de rb.MARKETS")
     a = ap.parse_args()
     if a.test:
-        sys.exit(0 if send("📐 Prueba: el bot de soportes y resistencias (14 mercados) funciona.") else 1)
+        sys.exit(0 if send("📐 Prueba: el bot de soportes y resistencias (17 mercados) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
     start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))
     if first and not a.backtest:
-        send("📐 Bot de soportes y resistencias en marcha (simulado): roturas de niveles en velas diarias en los mismos "
-             "14 mercados, con stop dinámico y 5 € por operación. Te avisaré de cada señal, entrada y cierre, y en un "
+        send("📐 Bot de soportes y resistencias en marcha (simulado): roturas de niveles en velas diarias en los "
+             "17 mercados, con stop dinámico y 5 € por operación. Te avisaré de cada señal, entrada y cierre, y en un "
              "solo mensaje diario de los stops que haya que mover.")
     rows, moves, allR = [], [], []
     for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):
