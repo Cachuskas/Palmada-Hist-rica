@@ -81,7 +81,7 @@ def daily_summary(df, pend, last_bar, paper_start):
             c = cl[cl.estrategia == name]
             if len(c):
                 lines.append(f"  {name.split()[0]}: {len(c)} cerradas, {c.R.mean():+.2f} R medio")
-    for _, r in ab.sort_values("entry_bar").iterrows():
+    for _, r in (ab.sort_values("entry_bar").iterrows() if len(ab) else []):   # sin operaciones todavia: no hay columnas
         lines.append(f"ABIERTA {r.activo} {r.estrategia.split()[0]} {r.lado}: entrada {price(r.entry)}, ahora {r.R:+.2f} R")
     if len(cl) < 150:
         lines.append("Con tan pocas operaciones no se puede concluir si gana o pierde.")
