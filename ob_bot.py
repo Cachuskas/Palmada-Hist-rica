@@ -1,19 +1,19 @@
 """
 Bot SIMULADO de ORDER BLOCKS (Smart Money Concepts) en velas DIARIAS -> Telegram.
 
-Mismos 14 mercados que el bot de rupturas (usa sus listas, descargas y mensajes de rupturas_bot.py).
+Mercados del bot de rupturas (menos IBEX y DAX) (usa sus listas, descargas y mensajes de rupturas_bot.py).
 Regla:
   Estructura con pivotes de 3 velas a cada lado (confirmados 3 velas despues).
   BOS alcista = la vela cierra por encima del ultimo maximo de swing (la anterior cerraba por debajo).
   Order Block alcista = la ultima vela bajista entre el ultimo minimo de swing y la vela del BOS.
   Solo a favor de la tendencia SEMANAL (precio semanal sobre su EMA 50 para compras, debajo para ventas).
   ORDEN LIMITADA en el borde del OB (maximo del OB para compras, minimo para ventas), valida 20 velas.
-  Se anula si una vela CIERRA al otro lado del OB antes de ejecutarse.
+  Se anula si una vela CIERRA al otro lado del OB antes de ejecutarse, o si hay una rotura de estructura nueva
+  (entonces se evalua esa). Una sola orden viva por mercado y una operacion a la vez.
   SL: al otro lado del OB (-/+ 0,1 ATR). Sin TP: stop dinamico a 3 ATR del mejor cierre, maximo 120 velas.
 
-Resultados (14 mercados, historico completo): 1.797 operaciones, +0,57 R de media, 31 de 48 anos positivos;
-2020-hoy +0,85 R. En 37 mercados la media baja a +0,28 R. Solo el 21 % de sus operaciones coincide con los
-bots de rupturas y de soportes. Riesgo: 5 € por operacion.
+Resultados (15 mercados, simulacion sin mirar el futuro): ~1.900 operaciones, +0,39 R de media (2020-hoy +0,67 R).
+Solo el 21 % de sus operaciones coincide con los bots de rupturas y de soportes. Riesgo: 5 € por operacion.
 
 Uso:
   python ob_bot.py              # una pasada
@@ -97,7 +97,13 @@ def setups(d, cost):
                  exit_bar=None, cur_stop=stop, R=None, motivo=None, open_R=None,
                  until=idx[i] + pd.offsets.BDay(VALID))
         fill = None
-        for t in range(i + 1, min(i + 1 + VALID, n)):
+        nb = None       # nueva rotura de estructura mientras la orden espera: sustituye a esta
+        for k in range(i + 1, min(i + 1 + VALID, n)):
+            if (not np.isnan(SH[k - 1]) and c[k] > SH[k - 1] and c[k - 1] <= SH[k - 1]) or \
+                    (not np.isnan(SL[k - 1]) and c[k] < SL[k - 1] and c[k - 1] >= SL[k - 1]):
+                nb = k
+                break
+        for t in range(i + 1, nb + 1 if nb is not None else min(i + 1 + VALID, n)):
             if (c[t] < bot) if sg == 1 else (c[t] > top):
                 s.update(status="anulada", motivo="una vela cerró al otro lado del Order Block", exit_bar=idx[t])
                 break
@@ -107,6 +113,12 @@ def setups(d, cost):
         else:
             if i + VALID < n:
                 s.update(status="anulada", motivo="caducó sin ejecutarse (20 velas)", exit_bar=idx[i + VALID])
+        if fill is None and nb is not None and s["status"] == "pendiente":
+            s.update(status="anulada", motivo="hay una rotura de estructura nueva (te aviso si da otra orden)",
+                     exit_bar=idx[nb])
+            out.append(s)
+            i = nb
+            continue
         if fill is None:
             out.append(s)
             if s["status"] == "pendiente":
