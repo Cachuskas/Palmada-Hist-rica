@@ -1,0 +1,55 @@
+name: Bot Turtle (simulado)
+
+on:
+  schedule:
+    - cron: "17 0 * * *"      # 01:17 Madrid: ya han cerrado bolsa, oro y cripto -> órdenes para la próxima sesión
+    - cron: "47 5 * * *"      # reserva por si GitHub se salta la primera (no repite el mensaje del día)
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Solo mandar un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: turtle-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Pasada del bot Turtle
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python turtle_bot.py --test
+          else
+            python turtle_bot.py
+          fi
+      - name: Guardar el estado
+        run: |
+          git config user.name "turtle-bot"
+          git config user.email "turtle-bot@users.noreply.github.com"
+          for f in turtle_state.json turtle_trades.csv; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
+          git commit -m "turtle $(date -u +%Y-%m-%d_%H:%M)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          ex
+          it 1
