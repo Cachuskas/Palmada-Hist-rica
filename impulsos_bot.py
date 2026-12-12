@@ -36,6 +36,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 import numpy as np
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 import pandas as pd
 
 # Indices desactivados (dic. 2026): desde 2020 apenas aportaban (+15 €/ano con 10 € por operacion).
@@ -326,7 +327,7 @@ def msg_kevin(kind, s, g=GOLD):
     rr = g["rr"]
     lado = "🟢 COMPRA" if s["up"] else "🔴 VENTA"
     if kind == "on":
-        return "\n".join([
+        return sm.with_line("\n".join([
             "%s %s (simulado)" % (ic, name), "",
             "Pon la orden limitada: %s en %s" % (lado, num(s["entry"])),
             "SL %s · TP %s (%d:1)" % (num(s["stop"]), num(s["tp"]), rr),
@@ -338,7 +339,7 @@ def msg_kevin(kind, s, g=GOLD):
             "",
             "Por qué: impulso dominante a favor del RSI 21 diario; entrada en el 50 %% de la 'cajita' con el RSI "
             "en su franja 45-55. Histórico: %s. Solo en demo." % g["hist"],
-        ])
+        ]), 1 if s["up"] else -1)
     if kind == "off":
         return "%s %s · ⏸️ Quita la orden de %s en %s: el RSI ha salido de su franja. Te aviso si vuelve." % (
             ic, name, "compra" if s["up"] else "venta", num(s["entry"]))
@@ -382,7 +383,7 @@ def day(ts):
 
 def msg_order(name, s):
     lado = "🟢 COMPRA (orden limitada)" if s["up"] else "🔴 VENTA (orden limitada)"
-    return "\n".join([
+    return sm.with_line("\n".join([
         "📈 Impulso dominante diario · %s (simulado)" % name,
         "",
         "Nueva orden: %s" % lado,
@@ -393,7 +394,7 @@ def msg_order(name, s):
         "",
         "Por qué: impulso que rompió la estructura a favor de la tendencia; se entra en su retroceso del 61,8 %.",
         "Histórico en índices de EE. UU.: +0,17 a +0,27 R por operación. Solo en demo.",
-    ])
+    ]), 1 if s["up"] else -1)
 
 
 def msg_fill(name, s):

@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 import rupturas_bot as rb
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 15.0
 STOP_ATR, MAX_BARS, RSI_MAX = 2.5, 10, 10
@@ -133,7 +134,7 @@ def engine(d, cost, spx=None):
 
 def msg_signal(mkt, icon, stock, p):
     dist = p["ref_price"] - p["stop_ref"]
-    return "\n".join([
+    return sm.with_line("\n".join([
         "%s Rebote RSI(2) · %s (simulado)" % (icon, mkt),
         "Riesgo base %s € (solo si salta el stop); el coordinador te dirá si va x1,5 o x0,5" % num(RISK, 0),
         "",
@@ -147,7 +148,7 @@ def msg_signal(mkt, icon, stock, p):
         "",
         "Por qué: tras caídas fuertes en tendencia alcista suele rebotar. Acierta ~7 de cada 10 pero gana poco "
         "en cada una. Solo en demo.",
-    ])
+    ]), 1)
 
 
 def main():

@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 import rupturas_bot as rb
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
 KP, LOOKBACK_PIV, TOL, TRAIL_ATR, MAX_BARS = 5, 80, 0.5, 3.0, 120
@@ -123,7 +124,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
     risk = RISK * mult
     lado = "🟢 COMPRA" if p["dir"] == 1 else "🔴 VENTA"
     dist = abs(p["ref_price"] - p["stop_ref"])
-    return "\n".join([
+    return sm.with_line("\n".join([
         "%s Soporte/resistencia · %s (simulado)" % (icon, mkt),
         rb.cross_line(mult),
         "👉 Arriesga %s €" % num(risk, 1),
@@ -139,7 +140,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
         "",
         "Por qué: rotura de un nivel con al menos 2 giros, a favor de la EMA 200. Acierta ~1 de cada 4, "
         "pero las buenas suelen ser grandes. Solo en demo.",
-    ])
+    ]), p["dir"])
 
 
 def main():

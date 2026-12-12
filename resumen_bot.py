@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 import rupturas_bot as rb
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 START_BALANCE = 1000.0
 STATE = "resumen_state.json"
@@ -102,6 +103,15 @@ def summary(df, st, errors):
             L.append("%s %s: %s · %d op. · acierto %.0f %%" % (medals[i] if i < 3 else "%d." % (i + 1), b, eur(r.e), r.n, r.ac))
         L += ["", "👍 Mejor estrategia: %s (%s)" % (rk.index[0], eur(rk.e.iloc[0])),
               "👎 Peor estrategia: %s (%s)" % (rk.index[-1], eur(rk.e.iloc[-1]))]
+        try:   # semáforo: ¿van mejor las operaciones verdes que las rojas?
+            pts = np.array([sm.score(int(r.dir), r.te)[0] for r in cl.itertuples()])
+            L += ["", "🚦 Semáforo al entrar (cerradas):"]
+            for lab, m in [("🟢 3-4 puntos", pts >= 3), ("🟡 1-2 puntos", (pts >= 1) & (pts <= 2)), ("🔴 0 puntos", pts == 0)]:
+                x = cl.eur.values[m]
+                L.append("   %s: %d op.%s" % (lab, len(x), " · %s · media %s · acierto %.0f %%" % (
+                    eur(x.sum()), eur(x.mean()), 100 * (x > 0).mean()) if len(x) else ""))
+        except Exception:  # noqa: BLE001
+            pass
         mk = cl.groupby("mercado").eur.sum().sort_values()
         L.append("🌍 Mejor mercado: %s (%s) · peor: %s (%s)" % (mk.index[-1], eur(mk.iloc[-1]), mk.index[0], eur(mk.iloc[0])))
     else:

@@ -37,6 +37,7 @@ import pandas as pd
 import backtest as bt   # noqa: F401  (lo usa search/paper_bot)
 import paper_bot as pb
 import search as se
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 MARKETS = [  # nombre, simbolo Yahoo, coste por lado, cierre de la vela diaria respecto a su marca de tiempo
     ("NASDAQ 100", "^NDX", 0.00008, pd.Timedelta(hours=6, minutes=35), "📊"),
@@ -303,7 +304,7 @@ def msg_signal(mkt, icon, strat, p, rr, conf=False, mult=1.0):
     if strat.startswith("S1"):
         lines.append(cross_line(mult))
     lines.append("👉 Arriesga %s €" % num(risk, 1))
-    return "\n".join(lines + [
+    return sm.with_line("\n".join(lines + [
         "",
         "Señal %s: %s a mercado en la próxima apertura" % (strat.split()[0], lado),
         "SL inicial a %s de tu precio de entrada (referencia con el cierre %s: SL ≈ %s)" % (
@@ -316,7 +317,7 @@ def msg_signal(mkt, icon, strat, p, rr, conf=False, mult=1.0):
         "mitades. Solo en demo." % (
             "el precio ha roto su rango de volatilidad (ATR)" if strat.startswith("S1")
             else "el precio ha roto el canal de Keltner con volatilidad al alza", mkt),
-    ])
+    ]), p["dir"])
 
 
 def msg_entry(mkt, icon, strat, t):

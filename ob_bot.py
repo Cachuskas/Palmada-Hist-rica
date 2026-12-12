@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 import rupturas_bot as rb
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
 SKIP = {"IBEX 35", "DAX"}       # en estos dos el Order Block no ha funcionado en el backtest
@@ -152,7 +153,7 @@ def setups(d, cost):
 def msg_order(mkt, icon, s, mult=1.0):
     risk = RISK * mult
     lado = "🟢 COMPRA" if s["dir"] == 1 else "🔴 VENTA"
-    return "\n".join([
+    return sm.with_line("\n".join([
         "%s Order Block · %s (simulado)" % (icon, mkt),
         rb.cross_line(mult),
         "👉 Arriesga %s €" % num(risk, 1),
@@ -168,7 +169,7 @@ def msg_order(mkt, icon, s, mult=1.0):
         "",
         "Por qué: rotura de estructura (BOS) a favor de la tendencia semanal; se entra en el retesteo del Order Block. "
         "Acierta ~1 de cada 4, pero las buenas suelen ser grandes. Solo en demo.",
-    ])
+    ]), s["dir"])
 
 
 def main():

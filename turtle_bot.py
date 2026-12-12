@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 import rupturas_bot as rb
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK_UNIT, MAX_UNITS, ADD_N, STOP_N, IN_LB, OUT_LB, NEAR_N = 1.25, 4, 0.5, 2.0, 55, 20, 2.0
 STATE, TRADES = "turtle_state.json", "turtle_trades.csv"
@@ -175,6 +176,12 @@ def main():
     kd = "plan|" + today
     if kd not in sent:
         msg = ["🐢 Órdenes Turtle para la próxima sesión (simulado)"]
+        try:
+            pb_, _d, _b, _v = sm.score(1)
+            ps_, _d, _b, _v = sm.score(-1)
+            msg.append("🚦 Semáforo: compras %d/4 · ventas %d/4 (solo informativo; 3-4 = 🟢 históricamente mejores)" % (pb_, ps_))
+        except Exception:  # noqa: BLE001
+            pass
         msg += ["", "Posiciones abiertas:"] + (lines_in or ["• ninguna"])
         msg += ["", "Órdenes de entrada (solo mercados a menos de 2 N de romper):"] + (lines_near or ["• ninguna"])
         msg += ["", "Quita las órdenes de entrada de los mercados que ya no salgan en la lista. Cada unidad arriesga 1,25 €."]

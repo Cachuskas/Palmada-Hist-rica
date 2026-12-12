@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 import rupturas_bot as rb
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
 LOOK, SL_ATR, TRAIL_ATR, MAX_BARS = 250, 2.0, 3.0, 120
@@ -91,7 +92,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
     risk = RISK * mult
     lado = "🟢 COMPRA" if p["dir"] == 1 else "🔴 VENTA"
     dist = abs(p["ref_price"] - p["stop_ref"])
-    return "\n".join([
+    return sm.with_line("\n".join([
         "%s Máximo de 52 semanas · %s (simulado)" % (icon, mkt),
         rb.cross_line(mult),
         "👉 Arriesga %s €" % num(risk, 1),
@@ -107,7 +108,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
         "",
         "Por qué: el precio marca su extremo de todo el año; las tendencias así suelen seguir. Acierta ~4 de "
         "cada 10, pero las buenas suelen ser grandes. Solo en demo.",
-    ])
+    ]), p["dir"])
 
 
 def main():

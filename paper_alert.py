@@ -28,8 +28,10 @@ import numpy as np
 import pandas as pd
 
 import paper_bot as pb
+import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 STATE = "alert_state.json"
+RISK_EUR = 5.0          # euros que arriesgas en MT5 en cada operacion (el simulador interno usa R, no cambia)
 
 
 def send(text):
@@ -54,19 +56,29 @@ def price(x):
     return f"{x:,.2f}" if x >= 1 else f"{x:.5f}"
 
 
+def coin(x):
+    return f"{x:.4f}" if x < 10 else f"{x:.2f}"
+
+
 def signal_msg(p):
-    side = "LARGO (compra)" if p["dir"] == 1 else "CORTO (venta)"
+    side = "🟢 LARGO (compra)" if p["dir"] == 1 else "🔴 CORTO (venta)"
     ref, dist, d = p["ref_price"], p["stop_dist"], p["dir"]
     sl, tp = ref - d * dist, ref + d * p["rr"] * dist
-    return (f"SEÑAL {p['activo']} · {p['estrategia'].split()[0]}\n{side}\n"
+    asset = p["activo"].split("/")[0]
+    txt = (f"🪙 SEÑAL {p['activo']} · {p['estrategia'].split()[0]} (simulado)\n{side}\n"
             f"Referencia ~{price(ref)} (la entrada simulada es la apertura de la vela que acaba de empezar)\n"
-            f"Stop ~{price(sl)}  |  Objetivo ~{price(tp)}  (RR {p['rr']:g}:1)\n{p['estrategia']}")
+            f"🛑 Stop ~{price(sl)}  |  🎯 Objetivo ~{price(tp)}  (RR {p['rr']:g}:1)\n"
+            f"💶 Arriesga {RISK_EUR:g} € → tamaño ≈ {coin(RISK_EUR / dist)} {asset} "
+            f"(5 € ÷ {price(dist)} de distancia al stop; precio en USDT, aprox.). "
+            f"Si ganas: ≈ +{RISK_EUR * p['rr']:g} €\n{p['estrategia']}")
+    return sm.with_line(txt, p["dir"])
 
 
 def close_msg(r):
     why = {"stop": "STOP", "objetivo": "OBJETIVO", "tiempo": "TIEMPO (8 dias)"}.get(r.motivo, r.motivo)
     return (f"CIERRE {r.activo} · {r.estrategia.split()[0]}\n{r.lado} cerrado por {why}\n"
-            f"Entrada {price(r.entry)} → salida {price(r.exit_price)}\nResultado: {r.R:+.2f} R (con costes simulados)")
+            f"Entrada {price(r.entry)} → salida {price(r.exit_price)}\n"
+            f"{'🎯' if r.R > 0 else '🛑'} Resultado: {r.R:+.2f} R ≈ {r.R * RISK_EUR:+.2f} € con {RISK_EUR:g} € de riesgo (con costes simulados)")
 
 
 def daily_summary(df, pend, last_bar, paper_start):
@@ -77,6 +89,7 @@ def daily_summary(df, pend, last_bar, paper_start):
              f"Operaciones cerradas: {len(cl)} | abiertas: {len(ab)} | señales nuevas: {len(pend)}"]
     if len(cl):
         lines.append(f"R medio de las cerradas: {cl.R.mean():+.2f} | aciertos: {100 * (cl.R > 0).mean():.0f}%")
+        lines.append(f"💶 Total: {cl.R.sum():+.1f} R ≈ {cl.R.sum() * RISK_EUR:+.0f} € con {RISK_EUR:g} € por operación")
         for name, *_ in pb.STRATS:
             c = cl[cl.estrategia == name]
             if len(c):
