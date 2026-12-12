@@ -3,9 +3,11 @@ Bot SIMULADO de RUPTURAS en velas DIARIAS -> Telegram.
 
 Son tus estrategias del bot de cripto (mismo codigo: backtest.py, search.py y el motor de paper_bot.py),
 pero en velas diarias, que es donde mejor funcionan:
-  S1 Ruptura ATR (RR 3, stop 1 ATR)  ·  S5 Keltner + ATR (RR 3, stop 3 ATR)
+  S1 Ruptura ATR (stop inicial 1 ATR)  ·  S5 Keltner + ATR (stop inicial 3 ATR)
   Filtro de tendencia semanal (el mismo de search.py). Entrada en la apertura de la vela siguiente a la senal.
-  Cierre forzoso a las 48 velas. Una operacion a la vez por estrategia y mercado.
+  SALIDA (dic. 2026): sin TP; stop dinamico a 3 ATR del mejor cierre (solo se mueve a favor), max. 120 velas.
+  Con TP fijo 3:1 ganaba +0,36 R por operacion en los 14 mercados; con stop dinamico +0,62 R (2020-hoy +0,68 R).
+  Una operacion a la vez por estrategia y mercado.
 
 Resultados historicos en velas diarias (S1-S5, costes incluidos; media por operacion y mitades):
   Nasdaq +0,37 R (0,40/0,35) · S&P 500 +0,25 (0,18/0,31) · Russell +0,33 (0,48/0,17) · Dow +0,18 (0,12/0,24)
@@ -159,13 +161,59 @@ def from_csv(path):
     return d
 
 
+TRAIL_ATR, MAX_BARS = 3.0, 120
+
+
+def trail_engine(d, up, down, sg, am, warm, cost):
+    """Entrada en la apertura siguiente a la senal. SL inicial = am ATR. Sin TP: el SL persigue al precio a 3 ATR
+    del cierre mas favorable (solo se mueve a favor). Maximo 120 velas. Una operacion a la vez.
+    Devuelve (operaciones, senal_pendiente)."""
+    o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
+    a = bt.atr(d, 14).values
+    s, lo_ok, sh_ok = sg.values, up.values, down.values
+    idx, n, out, i = d.index, len(d), [], warm
+    while i < n:
+        dirn = 1 if (s[i] == 1 and lo_ok[i]) else (-1 if (s[i] == -1 and sh_ok[i]) else 0)
+        if not dirn or np.isnan(a[i]):
+            i += 1
+            continue
+        if i == n - 1:      # senal en la ultima vela cerrada: se entra en la proxima apertura
+            return out, dict(dir=dirn, stop_dist=am * a[i], ref_price=c[i], signal_bar=idx[i], atr=a[i])
+        e = i + 1
+        entry, risk = o[e], am * a[i]
+        stop = entry - dirn * risk
+        best, x, R, why = entry, None, None, None
+        for t in range(e, min(e + MAX_BARS, n)):
+            if (l[t] <= stop) if dirn == 1 else (h[t] >= stop):
+                R, x = (stop - entry) * dirn / risk, t
+                why = "stop dinámico" if (stop - (entry - dirn * risk)) * dirn > 1e-9 else "stop inicial"
+                break
+            best = max(best, c[t]) if dirn == 1 else min(best, c[t])
+            new = best - dirn * TRAIL_ATR * a[t]
+            stop = max(stop, new) if dirn == 1 else min(stop, new)
+        t_ = dict(signal_bar=idx[i], entry_bar=idx[e], dir=dirn, entry=entry, stop=entry - dirn * risk,
+                  cur_stop=stop, risk=risk, atr=a[i], status="abierta", exit_bar=None, R=None, motivo=None,
+                  open_R=(c[-1] - entry) * dirn / risk)
+        if R is None and e + MAX_BARS <= n:
+            x = e + MAX_BARS - 1
+            R, why = (c[x] - entry) * dirn / risk, "tiempo máximo (120 velas)"
+        if R is not None:
+            t_.update(status="cerrada", exit_bar=idx[x], R=R - 2 * cost * entry / risk, motivo=why)
+            out.append(t_)
+            i = x + 1
+            continue
+        out.append(t_)       # sigue abierta
+        return out, None
+    return out, None
+
+
 def run(raw, cost):
     d, up, down, warm = se.prepare(raw, 1440)
     conf = confluence(d)
     res = {}
     for name, keys, rr, am, _ in STRATS:
         sg = pb.signal(d, keys)
-        res[name] = pb.simulate(d, up, down, sg, rr, am, 0, warm, fee=cost, slip=0.0, hold=HOLD) + (rr, am)
+        res[name] = trail_engine(d, up, down, sg, am, warm, cost) + (rr, am)
     return d, res, conf
 
 
@@ -186,7 +234,9 @@ def send(text):
         return False
 
 
-def num(x, dec=1):
+def num(x, dec=None):
+    if dec is None:      # decimales segun el tamano del precio (XRP 0,9123 · plata 31,25 · Nasdaq 21.345,6)
+        dec = 4 if abs(x) < 10 else (2 if abs(x) < 1000 else 1)
     return ("{:,.%df}" % dec).format(x).replace(",", "X").replace(".", ",").replace("X", ".")
 
 
@@ -211,11 +261,11 @@ def msg_signal(mkt, icon, strat, p, rr, conf=False):
         ("Normal: sin confluencia → arriesga %.0f € (0,5 %%)" % risk),
         "",
         "Señal %s: %s a mercado en la próxima apertura" % (strat.split()[0], lado),
-        "SL a %s y TP a %s de tu precio de entrada (%d:1)" % (num(dist), num(rr * dist), rr),
-        "Referencia con el cierre (%s): SL ≈ %s · TP ≈ %s" % (
-            num(ref), num(ref - p["dir"] * dist), num(ref + p["dir"] * rr * dist)),
+        "SL inicial a %s de tu precio de entrada (referencia con el cierre %s: SL ≈ %s)" % (
+            num(dist), num(ref), num(ref - p["dir"] * dist)),
+        "Sin TP: stop dinámico a %s (3 ATR) del mejor cierre. Te avisaré cuando haya que moverlo," % num(3 * p["atr"]),
+        "o usa el trailing stop de MT5 a unos %s puntos." % num(3 * p["atr"], 0),
         size_line(mkt, dist, ref, risk),
-        "Si no toca nada, se cierra a las 48 velas diarias.",
         "",
         "Por qué: %s; a favor de la tendencia semanal. Histórico diario de tus rupturas en %s: positivo en las dos "
         "mitades. Solo en demo." % (
@@ -225,14 +275,13 @@ def msg_signal(mkt, icon, strat, p, rr, conf=False):
 
 
 def msg_entry(mkt, icon, strat, t):
-    return "%s %s · %s ✅ Entrada simulada a %s (apertura del %s). SL %s · TP %s." % (
-        icon, mkt, strat.split()[0], num(t["entry"]), t["entry_bar"].strftime("%d/%m"), num(t["stop"]), num(t["tp"]))
+    return "%s %s · %s ✅ Entrada simulada a %s (apertura del %s). SL inicial %s · sin TP (stop dinámico)." % (
+        icon, mkt, strat.split()[0], num(t["entry"]), t["entry_bar"].strftime("%d/%m"), num(t["stop"]))
 
 
 def msg_close(mkt, icon, strat, t):
-    why = {"stop": "SL", "objetivo": "TP", "tiempo": "tiempo máximo (48 velas)"}.get(t["motivo"], t["motivo"])
     return "%s %s · %s %s Operación cerrada por %s: %s R (%s)." % (
-        icon, mkt, strat.split()[0], "🎯" if t["R"] > 0 else "🛑", why,
+        icon, mkt, strat.split()[0], "🎯" if t["R"] > 0 else "🛑", t["motivo"],
         ("%+.2f" % t["R"]).replace(".", ","), t["exit_bar"].strftime("%d/%m"))
 
 
@@ -243,17 +292,15 @@ def main():
     ap.add_argument("--csv", nargs="+", help="solo para pruebas: archivos diarios en el orden de MARKETS")
     a = ap.parse_args()
     if a.test:
-        sys.exit(0 if send("📊 Prueba: el bot de rupturas diarias (14 mercados) funciona.") else 1)
+        sys.exit(0 if send("📊 Prueba: el bot de rupturas diarias (14 mercados, stop dinámico) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
-    start, sent = pd.Timestamp(st["start"]), set(st["sent"])
+    start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))
     if first and not a.backtest:
         send("📊 Bot de rupturas diarias en marcha (simulado): Nasdaq, S&P 500, Russell, Dow, oro, plata, cobre, "
-             "BTC, SOL, XRP, BNB, Apple, Amazon y Nvidia "
-             "con tus estrategias S1 y S5. Te avisaré de cada señal, entrada y cierre después del cierre diario.")
-    rows = []
-    global BT
-    BT = []
+             "BTC, SOL, XRP, BNB, Apple, Amazon y Nvidia con tus estrategias S1 y S5. Sin TP: stop dinámico a 3 ATR. "
+             "Te avisaré de cada señal, entrada y cierre, y en un solo mensaje diario de los stops que haya que mover.")
+    rows, BT, moves = [], [], []
     for k, (mkt, sym, cost, close_after, icon) in enumerate(MARKETS):
         try:
             raw = from_csv(a.csv[k]) if a.csv else fetch(sym, close_after)
@@ -268,11 +315,10 @@ def main():
                 isc = np.array([cf.get(t["signal_bar"], 0) == t["dir"] for t in closed])
                 h = len(r) // 2
                 print("%-13s %s: %3d operaciones, acierto %2.0f %%, media %+.2f R (mitades %+.2f / %+.2f) · "
-                      "confluencia %d ops %+.2f R · normal %d ops %+.2f R" % (
+                      "confluencia %+.2f R · normal %+.2f R" % (
                           mkt, strat[:2], len(r), (r > 0).mean() * 100, r.mean(), r[:h].mean(), r[h:].mean(),
-                          isc.sum(), r[isc].mean() if isc.any() else 0, (~isc).sum(), r[~isc].mean() if (~isc).any() else 0))
-                for t, c_ in zip(closed, isc):
-                    BT.append((t["entry_bar"], t["R"], c_))
+                          r[isc].mean() if isc.any() else 0, r[~isc].mean() if (~isc).any() else 0))
+                BT += [(t["entry_bar"], t["R"], c_) for t, c_ in zip(closed, isc)]
                 continue
             base = "%s|%s|" % (mkt, strat[:2])
             if pending and pending["signal_bar"] + close_after >= start:
@@ -286,32 +332,45 @@ def main():
                 kb = base + t["signal_bar"].strftime("%Y-%m-%d")
                 tc = cf.get(t["signal_bar"], 0) == t["dir"]
                 if "s|" + kb not in sent:      # la senal llego sin avisar (p. ej. una pasada perdida): avisa igual
-                    if send(msg_signal(mkt, icon, strat, dict(dir=t["dir"], stop_dist=abs(t["entry"] - t["stop"]),
-                                                              ref_price=t["entry"], signal_bar=t["signal_bar"]), rr, tc)):
+                    p_ = dict(dir=t["dir"], stop_dist=t["risk"], ref_price=t["entry"], signal_bar=t["signal_bar"], atr=t["atr"])
+                    if send(msg_signal(mkt, icon, strat, p_, rr, tc)):
                         sent.add("s|" + kb)
                 if "e|" + kb not in sent and send(msg_entry(mkt, icon, strat, t)):
                     sent.add("e|" + kb)
-                if t["status"] == "cerrada":
+                if t["status"] == "abierta":
+                    prev = stops.get(kb, t["stop"])
+                    if abs(t["cur_stop"] - prev) > 1e-9:
+                        moves.append((kb, "%s %s %s %s: SL → %s (antes %s) · va %s R" % (
+                            icon, mkt, strat[:2], "compra" if t["dir"] == 1 else "venta", num(t["cur_stop"]), num(prev),
+                            ("%+.1f" % t["open_R"]).replace(".", ",")), t["cur_stop"]))
+                    stops.setdefault(kb, t["stop"])
+                else:
+                    stops.pop(kb, None)
                     if "c|" + kb not in sent and send(msg_close(mkt, icon, strat, t)):
                         sent.add("c|" + kb)
+                    risk_e = RISK_CONF if tc else RISK_NORMAL
                     rows.append({"mercado": mkt, "estrategia": strat[:2], "lado": "compra" if t["dir"] == 1 else "venta",
-                                 "senal": t["signal_bar"].date(), "entrada": round(t["entry"], 2),
-                                 "sl": round(t["stop"], 2), "tp": round(t["tp"], 2), "cierre": t["exit_bar"].date(),
-                                 "motivo": t["motivo"], "R": round(t["R"], 3), "confluencia": bool(tc),
-                                 "riesgo_eur": RISK_CONF if tc else RISK_NORMAL,
-                                 "resultado_eur": round(t["R"] * (RISK_CONF if tc else RISK_NORMAL), 2)})
+                                 "senal": t["signal_bar"].date(), "entrada": round(t["entry"], 4),
+                                 "sl_inicial": round(t["stop"], 4), "cierre": t["exit_bar"].date(), "motivo": t["motivo"],
+                                 "R": round(t["R"], 3), "confluencia": bool(tc), "riesgo_eur": risk_e,
+                                 "resultado_eur": round(t["R"] * risk_e, 2)})
     if a.backtest:
         if BT:
             b = pd.DataFrame(BT, columns=["t", "R", "c"])
             for lab, x in [("todo el historico", b), ("2020-hoy", b[b.t >= pd.Timestamp("2020-01-01", tz="UTC")])]:
                 fixed = x.R.sum() * RISK_EUR
                 sized = (x.R * np.where(x.c, RISK_CONF, RISK_NORMAL)).sum()
-                print("%s: confluencia %+.2f R (%d) · normal %+.2f R (%d) · 1 %% fijo %+.0f € · por confluencia %+.0f € (%+.0f %%)" % (
-                    lab, x.R[x.c].mean(), x.c.sum(), x.R[~x.c].mean(), (~x.c).sum(), fixed, sized, (sized / fixed - 1) * 100))
+                print("%s: %d ops, media %+.2f R · confluencia %+.2f R · normal %+.2f R · 1 %% fijo %+.0f € · "
+                      "por confluencia %+.0f €" % (lab, len(x), x.R.mean(), x.R[x.c].mean(), x.R[~x.c].mean(), fixed, sized))
         return
+    if moves:
+        txt = "🔧 Actualiza tus stops (rupturas diarias, simulado):\n" + "\n".join(m[1] for m in moves)
+        if send(txt):
+            for kb, _, val in moves:
+                stops[kb] = val
     if rows:
         pd.DataFrame(rows).to_csv(TRADES, index=False)
-    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"]}, open(STATE, "w"))
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops}, open(STATE, "w"))
     print("Pasada completada.")
 
 
