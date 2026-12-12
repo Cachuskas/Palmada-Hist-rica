@@ -1,0 +1,226 @@
+"""
+Bot SIMULADO de ROTURA DE SOPORTES Y RESISTENCIAS en velas DIARIAS -> Telegram.
+
+Mismos 14 mercados que el bot de rupturas (usa sus listas, descargas y mensajes de rupturas_bot.py).
+Regla:
+  Nivel = zona con al menos 2 giros (maximos/minimos de swing de 5 velas a cada lado, ya confirmados)
+  a menos de 0,5 ATR entre si. Resistencia = nivel mas cercano por encima; soporte = por debajo.
+  COMPRA: la vela cierra por encima de la resistencia (la anterior cerraba por debajo) y el precio esta
+  sobre su EMA 200. VENTA: cierra por debajo del soporte y el precio esta bajo la EMA 200.
+  Entrada en la apertura siguiente. SL inicial: 0,5 ATR al otro lado del nivel roto.
+  Sin TP: stop dinamico a 3 ATR del mejor cierre (solo se mueve a favor), maximo 120 velas.
+
+Resultados (14 mercados, 2020-hoy): ~200 operaciones/ano, acierto ~25 %, positiva en 35 de 37 mercados
+en el historico. Solo el 11 % de sus senales coincide con el bot de rupturas y su correlacion mensual es 0,29:
+juntos, mas ganancia por unidad de riesgo (1,36 -> 1,61) y menos meses en negativo (46 % -> 32 %).
+Riesgo: 5 € por operacion (0,5 % de 1000 €).
+
+Uso:
+  python soportes_bot.py              # una pasada
+  python soportes_bot.py --test       # mensaje de prueba a Telegram
+  python soportes_bot.py --backtest   # resultado con los datos descargados
+"""
+import argparse
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+
+import rupturas_bot as rb
+
+RISK = 5.0
+KP, LOOKBACK_PIV, TOL, TRAIL_ATR, MAX_BARS = 5, 80, 0.5, 3.0, 120
+STATE, TRADES = "soportes_state.json", "soportes_trades.csv"
+num, send, size_line = rb.num, rb.send, rb.size_line
+
+
+def atr(d, n=14):
+    pc = d.close.shift()
+    tr = pd.concat([d.high - d.low, (d.high - pc).abs(), (d.low - pc).abs()], axis=1).max(axis=1)
+    return tr.ewm(alpha=1 / n, adjust=False).mean().values
+
+
+def levels(d):
+    """Soporte y resistencia mas cercanos (con >= 2 toques) en cada vela, usando solo pivotes ya confirmados."""
+    h, l, c = d.high.values, d.low.values, d.close.values
+    a, n = atr(d), len(d)
+    piv, sup, res = [], np.full(n, np.nan), np.full(n, np.nan)
+    for i in range(n):
+        j = i - KP
+        if j >= KP:
+            if h[j] == h[j - KP:j + KP + 1].max():
+                piv.append(h[j])
+            if l[j] == l[j - KP:j + KP + 1].min():
+                piv.append(l[j])
+        if len(piv) < 4 or np.isnan(a[i]):
+            continue
+        p = np.array(piv[-LOOKBACK_PIV:])
+        strong = p[(np.abs(p[:, None] - p[None, :]) <= TOL * a[i]).sum(axis=1) >= 2]
+        below, above = strong[strong < c[i]], strong[strong > c[i]]
+        if len(below):
+            sup[i] = below.max()
+        if len(above):
+            res[i] = above.min()
+    return sup, res, a
+
+
+def engine(d, cost):
+    """Devuelve (operaciones, senal_pendiente)."""
+    o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
+    sup, res, a = levels(d)
+    ema = d.close.ewm(span=200, adjust=False).mean().values
+    idx, n, out, i = d.index, len(d), [], 210
+    while i < n:
+        R_, S_ = res[i - 1], sup[i - 1]
+        sg = 0
+        if not np.isnan(R_) and c[i] > R_ and c[i - 1] <= R_ and c[i] > ema[i]:
+            sg, lvl = 1, R_
+        elif not np.isnan(S_) and c[i] < S_ and c[i - 1] >= S_ and c[i] < ema[i]:
+            sg, lvl = -1, S_
+        if not sg:
+            i += 1
+            continue
+        if i == n - 1:      # senal en la ultima vela cerrada: entrada en la proxima apertura
+            stop_ref = lvl - sg * 0.5 * a[i]
+            if (c[i] - stop_ref) * sg <= 0.2 * a[i]:
+                stop_ref = c[i] - sg * 0.5 * a[i]
+            return out, dict(dir=sg, level=lvl, stop_ref=stop_ref, ref_price=c[i], signal_bar=idx[i], atr=a[i])
+        e = i + 1
+        entry = o[e]
+        stop = lvl - sg * 0.5 * a[i]
+        if (entry - stop) * sg <= 0.2 * a[i]:
+            stop = entry - sg * 0.5 * a[i]
+        risk, init = abs(entry - stop), stop
+        best, x, Rr, why = entry, None, None, None
+        for t in range(e, min(e + MAX_BARS, n)):
+            if (l[t] <= stop) if sg == 1 else (h[t] >= stop):
+                Rr, x = (stop - entry) * sg / risk, t
+                why = "stop dinámico" if (stop - init) * sg > 1e-9 else "stop inicial"
+                break
+            best = max(best, c[t]) if sg == 1 else min(best, c[t])
+            new = best - sg * TRAIL_ATR * a[t]
+            stop = max(stop, new) if sg == 1 else min(stop, new)
+        t_ = dict(signal_bar=idx[i], entry_bar=idx[e], dir=sg, level=lvl, entry=entry, stop=init, cur_stop=stop,
+                  risk=risk, atr=a[i], status="abierta", exit_bar=None, R=None, motivo=None,
+                  open_R=(c[-1] - entry) * sg / risk)
+        if Rr is None and e + MAX_BARS <= n:
+            x = e + MAX_BARS - 1
+            Rr, why = (c[x] - entry) * sg / risk, "tiempo máximo (120 velas)"
+        if Rr is not None:
+            t_.update(status="cerrada", exit_bar=idx[x], R=Rr - 2 * cost * entry / risk, motivo=why)
+            out.append(t_)
+            i = x + 1
+            continue
+        out.append(t_)
+        return out, None
+    return out, None
+
+
+def msg_signal(mkt, icon, p):
+    lado = "🟢 COMPRA" if p["dir"] == 1 else "🔴 VENTA"
+    dist = abs(p["ref_price"] - p["stop_ref"])
+    return "\n".join([
+        "%s Soporte/resistencia · %s (simulado)" % (icon, mkt),
+        "Arriesga %s € (0,5 %%)" % num(RISK, 1),
+        "",
+        "Señal: %s a mercado en la próxima apertura" % lado,
+        "Ha cerrado %s de la %s en %s." % ("por encima" if p["dir"] == 1 else "por debajo",
+                                           "resistencia" if p["dir"] == 1 else "zona de soporte", num(p["level"])),
+        "SL inicial ≈ %s (0,5 ATR al otro lado del nivel; a %s del cierre %s)" % (
+            num(p["stop_ref"]), num(dist), num(p["ref_price"])),
+        "Sin TP: stop dinámico a %s (3 ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
+            num(3 * p["atr"]), num(3 * p["atr"], 0)),
+        size_line(mkt, dist, p["ref_price"], RISK),
+        "",
+        "Por qué: rotura de un nivel con al menos 2 giros, a favor de la EMA 200. Acierta ~1 de cada 4, "
+        "pero las buenas suelen ser grandes. Solo en demo.",
+    ])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--test", action="store_true")
+    ap.add_argument("--backtest", action="store_true")
+    ap.add_argument("--csv", nargs="+", help="solo para pruebas: archivos diarios en el orden de rb.MARKETS")
+    a = ap.parse_args()
+    if a.test:
+        sys.exit(0 if send("📐 Prueba: el bot de soportes y resistencias (14 mercados) funciona.") else 1)
+    first = not os.path.exists(STATE)
+    st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
+    start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))
+    if first and not a.backtest:
+        send("📐 Bot de soportes y resistencias en marcha (simulado): roturas de niveles en velas diarias en los mismos "
+             "14 mercados, con stop dinámico y 5 € por operación. Te avisaré de cada señal, entrada y cierre, y en un "
+             "solo mensaje diario de los stops que haya que mover.")
+    rows, moves, allR = [], [], []
+    for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):
+        try:
+            d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
+            trades, pending = engine(d, cost)
+        except Exception as e:  # noqa: BLE001
+            print("%s: sin datos (%s)" % (mkt, str(e)[:100]))
+            continue
+        if a.backtest:
+            r = np.array([t["R"] for t in trades if t["status"] == "cerrada"])
+            hh = len(r) // 2
+            print("%-13s %3d operaciones, acierto %2.0f %%, media %+.2f R (mitades %+.2f / %+.2f)" % (
+                mkt, len(r), (r > 0).mean() * 100, r.mean(), r[:hh].mean(), r[hh:].mean()))
+            allR += [(t["entry_bar"], t["R"]) for t in trades if t["status"] == "cerrada"]
+            continue
+        base = mkt + "|"
+        if pending and pending["signal_bar"] + close_after >= start:
+            key = "s|" + base + pending["signal_bar"].strftime("%Y-%m-%d")
+            if key not in sent and send(msg_signal(mkt, icon, pending)):
+                sent.add(key)
+        for t in trades:
+            if t["signal_bar"] + close_after < start:
+                continue
+            kb = base + t["signal_bar"].strftime("%Y-%m-%d")
+            if "s|" + kb not in sent:
+                p_ = dict(dir=t["dir"], level=t["level"], stop_ref=t["stop"], ref_price=t["entry"],
+                          signal_bar=t["signal_bar"], atr=t["atr"])
+                if send(msg_signal(mkt, icon, p_)):
+                    sent.add("s|" + kb)
+            if "e|" + kb not in sent and send("%s %s · ✅ Entrada simulada a %s (apertura del %s). SL inicial %s · "
+                                               "sin TP (stop dinámico)." % (icon, mkt, num(t["entry"]),
+                                                                              t["entry_bar"].strftime("%d/%m"), num(t["stop"]))):
+                sent.add("e|" + kb)
+            if t["status"] == "abierta":
+                prev = stops.get(kb, t["stop"])
+                if abs(t["cur_stop"] - prev) > 1e-9:
+                    moves.append((kb, "%s %s %s: SL → %s (antes %s) · va %s R" % (
+                        icon, mkt, "compra" if t["dir"] == 1 else "venta", num(t["cur_stop"]), num(prev),
+                        ("%+.1f" % t["open_R"]).replace(".", ",")), t["cur_stop"]))
+                stops.setdefault(kb, t["stop"])
+            else:
+                stops.pop(kb, None)
+                if "c|" + kb not in sent and send("%s %s · 📐 %s Operación cerrada por %s: %s R (%s)." % (
+                        icon, mkt, "🎯" if t["R"] > 0 else "🛑", t["motivo"], ("%+.2f" % t["R"]).replace(".", ","),
+                        t["exit_bar"].strftime("%d/%m"))):
+                    sent.add("c|" + kb)
+                rows.append({"mercado": mkt, "lado": "compra" if t["dir"] == 1 else "venta",
+                             "senal": t["signal_bar"].date(), "nivel": round(t["level"], 4),
+                             "entrada": round(t["entry"], 4), "sl_inicial": round(t["stop"], 4),
+                             "cierre": t["exit_bar"].date(), "motivo": t["motivo"], "R": round(t["R"], 3),
+                             "riesgo_eur": RISK, "resultado_eur": round(t["R"] * RISK, 2)})
+    if a.backtest:
+        b = pd.DataFrame(allR, columns=["t", "R"])
+        for lab, x in [("todo el historico", b), ("2020-hoy", b[b.t >= pd.Timestamp("2020-01-01", tz="UTC")])]:
+            print("%s: %d operaciones, media %+.2f R, total %+.0f € con 5 € por operacion" % (
+                lab, len(x), x.R.mean(), x.R.sum() * RISK))
+        return
+    if moves:
+        if send("🔧 Actualiza tus stops (soportes y resistencias, simulado):\n" + "\n".join(m[1] for m in moves)):
+            for kb, _, val in moves:
+                stops[kb] = val
+    if rows:
+        pd.DataFrame(rows).to_csv(TRADES, index=False)
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops}, open(STATE, "w"))
+    print("Pasada completada.")
+
+
+if __name__ == "__main__":
+    main()

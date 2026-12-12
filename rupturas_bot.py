@@ -62,7 +62,7 @@ STRATS = [s for s in pb.STRATS if s[0][:2] in ("S1", "S5")]
 # La ruptura manda; el impulso dominante y el RSI 21 de Kevin deciden cuanto arriesgar.
 # 14 mercados, 2020-hoy: con confluencia +0,52 R por operacion; sin ella +0,19 R.
 # 1,5 % con confluencia y 0,5 % sin ella: mismo riesgo medio que el 1 % fijo, ~+28 % de ganancia esperada.
-RISK_CONF, RISK_NORMAL = 15.0, 5.0      # euros con una cuenta de 1000 €
+RISK_CONF, RISK_NORMAL = 7.5, 2.5       # euros con una cuenta de 1000 € (la mitad desde que hay bot de soportes)
 K_PIV, MIN_ATR, DOM = 3, 2.0, 1.5
 
 
@@ -243,11 +243,11 @@ def num(x, dec=None):
 def size_line(mkt, dist, price, risk=RISK_EUR):
     if mkt in STOCKS:
         q = risk / dist
-        return "Para arriesgar %.0f €: %s acciones (unos %s $ de posición)" % (risk, num(q, 2), num(q * price, 0))
+        return "Para arriesgar %s €: %s acciones (unos %s $ de posición)" % (num(risk, 1), num(q, 2), num(q * price, 0))
     if mkt in CRYPTO:
         q = risk / dist
-        return "Para arriesgar %.0f €: %s %s (unos %s $ de posición)" % (risk, num(q, 4), mkt, num(q * price, 0))
-    return "Para arriesgar %.0f € usa %s € por punto" % (risk, num(risk / dist, 2))
+        return "Para arriesgar %s €: %s %s (unos %s $ de posición)" % (num(risk, 1), num(q, 4), mkt, num(q * price, 0))
+    return "Para arriesgar %s € usa %s € por punto" % (num(risk, 1), num(risk / dist, 3))
 
 
 def msg_signal(mkt, icon, strat, p, rr, conf=False):
@@ -257,8 +257,8 @@ def msg_signal(mkt, icon, strat, p, rr, conf=False):
     risk = RISK_CONF if conf else RISK_NORMAL
     return "\n".join([
         "%s Ruptura diaria · %s (simulado)" % (icon, mkt),
-        ("⭐ CONFLUENCIA: impulso dominante y RSI 21 a favor → arriesga %.0f € (1,5 %%)" % risk) if conf else
-        ("Normal: sin confluencia → arriesga %.0f € (0,5 %%)" % risk),
+        ("⭐ CONFLUENCIA: impulso dominante y RSI 21 a favor → arriesga %s € (0,75 %%)" % num(risk, 1)) if conf else
+        ("Normal: sin confluencia → arriesga %s € (0,25 %%)" % num(risk, 1)),
         "",
         "Señal %s: %s a mercado en la próxima apertura" % (strat.split()[0], lado),
         "SL inicial a %s de tu precio de entrada (referencia con el cierre %s: SL ≈ %s)" % (
