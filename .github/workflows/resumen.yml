@@ -1,0 +1,62 @@
+name: Resumen diario y cuenta virtual
+
+on:
+  schedule:
+    - cron: "7 22 * * *"    # 23:07 Madrid en invierno (22:07 UTC), despues de que los bots diarios hayan pasado
+    - cron: "47 22 * * *"   # reserva por si GitHub se salta la primera (no manda dos veces el mismo dia)
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Solo mandar un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
+      forzar:
+        description: "Mandar el resumen ahora aunque ya se haya mandado hoy"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: resumen-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Resumen y cuenta virtual
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          git pull --rebase || true
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python resumen_bot.py --test
+          elif [ "${{ inputs.forzar }}" = "true" ]; then
+            python resumen_bot.py --forzar
+          else
+            python resumen_bot.py
+          fi
+      - name: Guardar el estado
+        run: |
+          git config user.name "resumen-bot"
+          git config user.email "resumen-bot@users.noreply.github.com"
+          for f in resumen_state.json cuenta_operaciones.csv; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
+          git commit -m "resumen $(date -u +%Y-%m-%d_%H:%M)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exi
+          t 1
