@@ -31,6 +31,41 @@ STATE = "coordinador_state.json"
 INF = pd.Timestamp("2262-01-01", tz="UTC")
 DAY = pd.Timedelta(days=1)
 REB_UP, REB_DOWN = 1.5, 0.5
+# E) racha mala (dic. 2026): si las ultimas STREAK_N operaciones cerradas de un bot suman perdidas, su siguiente
+# operacion va a STREAK_MULT del riesgo. Backtest 1995-hoy: peor caida de -738 € a -405 €, ratio ganancia/caida
+# de 2,40 a 3,59 (por encima del placebo en 1995-2010 y en 2011-hoy); gana un 18 % menos.
+STREAK_N, STREAK_MULT = 10, 0.5
+
+
+def family(bot):
+    """Los criptos 4h cuentan como un solo bot para la racha."""
+    return "Criptos 4h" if str(bot).startswith("Criptos 4h") else bot
+
+
+def streaks(df):
+    """{bot: (en_racha_mala_ahora, suma_€_ultimas_N)} y columna 'streak' (True si la operacion entra en racha mala)."""
+    df["streak"] = False
+    now = {}
+    if not len(df):
+        return now
+    fam = df.bot.map(family)
+    eur = df.R.astype(float) * df.base * df.mult
+    for f in fam.unique():
+        idx = df.index[fam == f]
+        cl = df.loc[idx][df.loc[idx].status == "cerrada"].assign(e=eur[idx]).sort_values("tx")
+        txs, cum = cl.tx.values, cl.e.cumsum().values
+        def last_sum(t):
+            k = np.searchsorted(txs, t, side="right")
+            if k < STREAK_N:
+                return None
+            return cum[k - 1] - (cum[k - 1 - STREAK_N] if k - 1 - STREAK_N >= 0 else 0.0)
+        for i in idx:
+            v = last_sum(df.at[i, "te"].to_datetime64()) if df.at[i, "te"] is not None else None
+            if v is not None and v < 0:
+                df.at[i, "streak"] = True
+        v = last_sum(np.datetime64("2262-01-01"))
+        now[f] = (bool(v is not None and v < 0), None if v is None else float(v))
+    return now
 num, send = rb.num, rb.send
 # bots que solo compran en indices y acciones (dic. 2026)
 LONG_ONLY_BOTS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks",
@@ -267,6 +302,8 @@ def build(start=None, cache=None, errors=None):
             df.at[i, "status"] = "cerrada"
             df.at[i, "tx"] = b.te
             df.at[i, "open_R"] = None
+    df.attrs["streak_now"] = streaks(df)
+    df.loc[df.streak, "mult"] = df.loc[df.streak, "mult"] * STREAK_MULT
     df["eur_riesgo"] = df.base * df.mult
     if start is not None:
         df = df[df.senal >= start]
@@ -326,6 +363,20 @@ def main():
             sent.add(key)      # en modo sencillo el tamaño del rebote ya lo aplica la cuenta virtual
             continue
         msgs.append((key, "🔄 Ajuste para el rebote de %s: %s. Calcula el tamaño con ese riesgo." % (r.mercado, txt)))
+    racha = st.get("racha", {})
+    for f, (bad, v) in sorted(df.attrs.get("streak_now", {}).items()):
+        if bool(racha.get(f, False)) == bad:
+            continue
+        if bad:
+            msgs.append(("r|%s|%s" % (f, datetime.now(timezone.utc).date()),
+                         "📒 ⚠️ %s está en racha mala (sus últimas %d operaciones suman %s €): sus próximas operaciones "
+                         "van a mitad de riesgo en tu cuenta virtual hasta que se recupere." % (f.replace("Turtle", "Tortuga"), STREAK_N,
+                                                                                         num(v, 0))))
+        elif f in racha:
+            msgs.append(("r|%s|%s" % (f, datetime.now(timezone.utc).date()),
+                         "📒 ✅ %s ha salido de la racha mala: vuelve a su riesgo normal." % f.replace("Turtle", "Tortuga")))
+        racha[f] = bool(bad)
+    st["racha"] = racha
     for key, m in msgs:
         if send(m):
             sent.add(key)

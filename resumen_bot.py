@@ -79,6 +79,11 @@ def summary(df, st, errors):
         g = ab.groupby("bot").agg(n=("bot", "size"), f=("flot", "sum")).sort_values("n", ascending=False)
         L += ["   • %s: %d (%s)" % (b, r.n, eur(r.f)) for b, r in g.iterrows()]
         L.append("   Riesgo si saltaran todos los stops iniciales: %s" % eur(-ab.eur_riesgo.sum()))
+    try:
+        malos = [k for k, v in json.load(open("coordinador_state.json")).get("racha", {}).items() if v]
+        L.append("⚠️ En racha mala (mitad de riesgo): %s" % (", ".join(sorted(malos)) if malos else "ninguno"))
+    except Exception:  # noqa: BLE001
+        pass
     L += ["", "📊 Cerradas: %d" % len(cl)]
     if len(cl):
         w = cl[cl.eur > 0]
