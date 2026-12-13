@@ -1,0 +1,54 @@
+name: Cripto 4h tendencia (simulado)
+
+on:
+  schedule:
+    - cron: "13 0,4,8,12,16,20 * * *"   # 13 minutos después de cada cierre de vela de 4h (hora UTC)
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Solo mandar un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cripto4h-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Pasada del bot cripto 4h tendencia
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python cripto4h_bot.py --test
+          else
+            python cripto4h_bot.py
+          fi
+      - name: Guardar el estado
+        run: |
+          git config user.name "cripto4h-bot"
+          git config user.email "cripto4h-bot@users.noreply.github.com"
+          for f in cripto4h_state.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
+          git commit -m "cripto4h $(date -u +%Y-%m-%d_%H:%M)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exi
+          t 1
