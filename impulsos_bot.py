@@ -357,6 +357,24 @@ msg_gold = msg_kevin
 
 
 # ------------------------------------------------------------------ avisos
+SIMPLE = os.environ.get("ALERTAS_DETALLADAS", "") != "1"   # alertas de una línea (cuenta virtual)
+
+
+def _ksend(kind, s, g):
+    """Modo sencillo: solo 'entra' (orden ejecutada) y 'se cierra'; las órdenes pendientes no se avisan."""
+    if not SIMPLE:
+        return send(msg_kevin(kind, s, g))
+    lado = "🟢 compra" if s["up"] else "🔴 venta"
+    if kind == "fill":
+        return send("📒 Nueva operación en tu cuenta virtual: %s de %s %s · Kevin · riesgo 10 € · orden ejecutada." % (
+            lado, g["icon"], g["name"]))
+    if kind == "close":
+        return send("📒 %s Cerrada en tu cuenta virtual: %s de %s %s · Kevin (%s): %s R ≈ %s €." % (
+            "🎯" if s["R"] > 0 else "🛑", lado, g["icon"], g["name"], s["why"], ("%+.2f" % s["R"]).replace(".", ","),
+            ("%+.2f" % (s["R"] * 10)).replace(".", ",")))
+    return True
+
+
 def send(text):
     token, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     print(text + "\n")
@@ -498,7 +516,7 @@ def main():
                              "ejecutada": s["fill"].date(), "cierre": s["exit"].date(), "motivo": s["why"],
                              "R": round(s["R"], 3)})
             for key, kind in ev:
-                if key not in sent and send(msg_kevin(kind, s, g)):
+                if key not in sent and _ksend(kind, s, g):
                     sent.add(key)
     if rows:
         pd.DataFrame(rows).to_csv(TRADES, index=False)

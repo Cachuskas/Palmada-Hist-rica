@@ -31,6 +31,7 @@ import paper_bot as pb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 STATE = "alert_state.json"
+SIMPLE = os.environ.get("ALERTAS_DETALLADAS", "") != "1"   # alertas de una línea (cuenta virtual)
 RISK_EUR = 5.0          # euros que arriesgas en MT5 en cada operacion (el simulador interno usa R, no cambia)
 
 
@@ -118,9 +119,14 @@ def main():
     cl = df[df.status == "cerrada"] if len(df) else df
     ev = []                                       # (clave, mensaje)
     for p in pend:
-        ev.append((f"sig|{p['estrategia']}|{p['activo']}|{p['signal_bar']}", signal_msg(p)))
+        ev.append((f"sig|{p['estrategia']}|{p['activo']}|{p['signal_bar']}", signal_msg(p) if not SIMPLE else
+                   f"📒 Nueva operación en tu cuenta virtual: {'🟢 compra' if p['dir'] == 1 else '🔴 venta'} de "
+                   f"{p['activo'].split('/')[0]} · Criptos 4h {p['estrategia'].split()[0]} · riesgo {RISK_EUR:g} € · entra ya."))
     for r in cl.sort_values("exit_bar").itertuples() if len(cl) else []:
-        ev.append((f"close|{r.estrategia}|{r.activo}|{r.entry_bar}", close_msg(r)))
+        ev.append((f"close|{r.estrategia}|{r.activo}|{r.entry_bar}", close_msg(r) if not SIMPLE else
+                   f"📒 {'🎯' if r.R > 0 else '🛑'} Cerrada en tu cuenta virtual: {r.lado} de {r.activo.split('/')[0]} · "
+                   f"Criptos 4h {r.estrategia.split()[0]} ({r.motivo}): " + f"{r.R:+.2f}".replace(".", ",") + " R ≈ "
+                   + f"{r.R * RISK_EUR:+.2f}".replace(".", ",") + " €."))
     if first_run:                                 # no inundar con el pasado: lo ya cerrado se da por avisado
         for k, _ in ev:
             if k.startswith("close|"):
@@ -134,7 +140,7 @@ def main():
     now = datetime.now(timezone.utc)
     daily_key = f"daily|{now:%Y-%m-%d}"
     if a.summary_hour >= 0 and now.hour >= a.summary_hour and daily_key not in sent:   # >=: GitHub a veces retrasa la ejecucion mas de una hora
-        if send(daily_summary(df, pend, last_bar, paper_start)):
+        if SIMPLE or send(daily_summary(df, pend, last_bar, paper_start)):   # en modo sencillo ya lo cuenta el resumen de las 23:00
             sent.add(daily_key)
     keep = sorted(sent)[-3000:]                   # el archivo no crece sin limite
     json.dump({"sent": keep}, open(STATE, "w"))

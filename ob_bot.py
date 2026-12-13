@@ -174,6 +174,19 @@ def msg_order(mkt, icon, s, mult=1.0):
     ]), s["dir"], mkt=mkt)
 
 
+def _ent(full):
+    """Avisos que en modo sencillo no se mandan (órdenes pendientes, anulaciones, stops)."""
+    return rb.ssend(full, None)
+
+
+def _fill(s, mkt, icon, risk, full):
+    return rb.ssend(full, rb.nota_nueva(icon, mkt, "Order Blocks", s["dir"], risk, "orden ejecutada"))
+
+
+def _clo(s, mkt, icon, risk, full):
+    return rb.ssend(full, rb.nota_cerrada(icon, mkt, "Order Blocks", s["dir"], s["R"], risk, s.get("motivo")))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", action="store_true")
@@ -213,14 +226,14 @@ def main():
                 continue
             kb = mkt + "|" + s["key"]
             tm = rb.cross_mult(xf, s["bos_bar"], s["dir"])
-            if "o|" + kb not in sent and send(msg_order(mkt, icon, s, tm)):
+            if "o|" + kb not in sent and _ent(msg_order(mkt, icon, s, tm)):
                 sent.add("o|" + kb)
             if s["status"] == "anulada":
-                if "x|" + kb not in sent and send("%s %s · ⛔ Orden de Order Block anulada: %s. Si la tenías puesta, "
+                if "x|" + kb not in sent and _ent("%s %s · ⛔ Orden de Order Block anulada: %s. Si la tenías puesta, "
                                                    "quítala." % (icon, mkt, s["motivo"])):
                     sent.add("x|" + kb)
                 continue
-            if s["fill_bar"] is not None and "f|" + kb not in sent and send(
+            if s["fill_bar"] is not None and "f|" + kb not in sent and _fill(s, mkt, icon, RISK * tm,
                     "%s %s · 🧱 ✅ Orden ejecutada a %s (%s). SL inicial %s · sin TP (stop dinámico)." % (
                         icon, mkt, num(s["entry"]), s["fill_bar"].strftime("%d/%m"), num(s["stop"]))):
                 sent.add("f|" + kb)
@@ -236,7 +249,7 @@ def main():
                 stops.setdefault(kb, s["stop"])
             elif s["status"] == "cerrada":
                 stops.pop(kb, None)
-                if "c|" + kb not in sent and send("%s %s · 🧱 %s Operación cerrada por %s: %s R (%s)." % (
+                if "c|" + kb not in sent and _clo(s, mkt, icon, RISK * tm, "%s %s · 🧱 %s Operación cerrada por %s: %s R (%s)." % (
                         icon, mkt, "🎯" if s["R"] > 0 else "🛑", s["motivo"], ("%+.2f" % s["R"]).replace(".", ","),
                         s["exit_bar"].strftime("%d/%m"))):
                     sent.add("c|" + kb)
@@ -251,7 +264,7 @@ def main():
                 lab, len(x), x.R.mean(), x.R.sum() * RISK))
         return
     if moves:
-        if send("🔧 Actualiza tus stops (Order Blocks, simulado):\n" + "\n".join(m[1] for m in moves)):
+        if _ent("🔧 Actualiza tus stops (Order Blocks, simulado):\n" + "\n".join(m[1] for m in moves)):
             for kb, _, val in moves:
                 stops[kb] = val
     if rows:

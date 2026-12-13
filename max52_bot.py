@@ -113,6 +113,15 @@ def msg_signal(mkt, icon, p, mult=1.0):
     ]), p["dir"], mkt=mkt)
 
 
+def _ent(full):
+    """Avisos que en modo sencillo no se mandan (entradas, órdenes, stops)."""
+    return rb.ssend(full, None)
+
+
+def _clo(t, mkt, icon, risk, full):
+    return rb.ssend(full, rb.nota_cerrada(icon, mkt, "52 semanas", t["dir"], t["R"], risk, t.get("motivo")))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", action="store_true")
@@ -152,7 +161,8 @@ def main():
         base = mkt + "|"
         if pending and pending["signal_bar"] + close_after >= start:
             key = "s|" + base + pending["signal_bar"].strftime("%Y-%m-%d")
-            if key not in sent and send(msg_signal(mkt, icon, pending, rb.cross_mult(xf, pending["signal_bar"], pending["dir"]))):
+            if key not in sent and rb.ssend(msg_signal(mkt, icon, pending, rb.cross_mult(xf, pending["signal_bar"], pending["dir"])),
+                                                rb.nota_nueva(icon, mkt, "52 semanas", pending["dir"], RISK * rb.cross_mult(xf, pending["signal_bar"], pending["dir"]))):
                 sent.add(key)
         for t in trades:
             if t["signal_bar"] + close_after < start:
@@ -162,9 +172,9 @@ def main():
             if "s|" + kb not in sent:
                 p_ = dict(dir=t["dir"], level=t["level"], stop_ref=t["stop"], ref_price=t["entry"],
                           signal_bar=t["signal_bar"], atr=t["atr"])
-                if send(msg_signal(mkt, icon, p_, tm)):
+                if rb.ssend(msg_signal(mkt, icon, p_, tm), rb.nota_nueva(icon, mkt, "52 semanas", t["dir"], RISK * tm, "ya ha entrado")):
                     sent.add("s|" + kb)
-            if "e|" + kb not in sent and send("%s %s · ✅ Entrada simulada a %s (apertura del %s). SL inicial %s · "
+            if "e|" + kb not in sent and _ent("%s %s · ✅ Entrada simulada a %s (apertura del %s). SL inicial %s · "
                                                "sin TP (stop dinámico)." % (icon, mkt, num(t["entry"]),
                                                                               t["entry_bar"].strftime("%d/%m"), num(t["stop"]))):
                 sent.add("e|" + kb)
@@ -180,7 +190,7 @@ def main():
                 stops.setdefault(kb, t["stop"])
             else:
                 stops.pop(kb, None)
-                if "c|" + kb not in sent and send("%s %s · 🏔️ %s Operación cerrada por %s: %s R (%s)." % (
+                if "c|" + kb not in sent and _clo(t, mkt, icon, RISK * tm, "%s %s · 🏔️ %s Operación cerrada por %s: %s R (%s)." % (
                         icon, mkt, "🎯" if t["R"] > 0 else "🛑", t["motivo"], ("%+.2f" % t["R"]).replace(".", ","),
                         t["exit_bar"].strftime("%d/%m"))):
                     sent.add("c|" + kb)
@@ -196,7 +206,7 @@ def main():
                 lab, len(x), x.R.mean(), x.R.sum() * RISK))
         return
     if moves:
-        if send("🔧 Actualiza tus stops (52 semanas, simulado):\n" + "\n".join(m[1] for m in moves)):
+        if _ent("🔧 Actualiza tus stops (52 semanas, simulado):\n" + "\n".join(m[1] for m in moves)):
             for kb, _, val in moves:
                 stops[kb] = val
     if rows:

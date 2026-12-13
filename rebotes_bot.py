@@ -151,6 +151,14 @@ def msg_signal(mkt, icon, stock, p):
     ]), 1, mkt=mkt)
 
 
+def _ent(full):
+    return rb.ssend(full, None)
+
+
+def _clo(t, mkt, icon, risk, full):
+    return rb.ssend(full, rb.nota_cerrada(icon, mkt, "Rebotes RSI2", 1, t["R"], risk, t.get("motivo")))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", action="store_true")
@@ -190,7 +198,7 @@ def main():
         base = mkt + "|"
         if pending and pending["signal_bar"] + close_after >= start:
             key = "s|" + base + pending["signal_bar"].strftime("%Y-%m-%d")
-            if key not in sent and send(msg_signal(mkt, icon, stock, pending)):
+            if key not in sent and rb.ssend(msg_signal(mkt, icon, stock, pending), rb.nota_nueva(icon, mkt, "Rebotes RSI2", 1, None, "entra en la próxima apertura (el tamaño te lo dice el resumen)")):
                 sent.add(key)
         for t in trades:
             if t["signal_bar"] + close_after < start:
@@ -199,9 +207,9 @@ def main():
             if "s|" + kb not in sent:
                 p_ = dict(signal_bar=t["signal_bar"], ref_price=t["entry"], stop_ref=t["stop"], rsi2=t["rsi2"],
                           sma5=t["sma5_now"])
-                if send(msg_signal(mkt, icon, stock, p_)):
+                if rb.ssend(msg_signal(mkt, icon, stock, p_), rb.nota_nueva(icon, mkt, "Rebotes RSI2", 1, None, "ya ha entrado")):
                     sent.add("s|" + kb)
-            if "e|" + kb not in sent and send("%s %s · ✅ Entrada simulada (rebote) a %s, apertura del %s. Stop de "
+            if "e|" + kb not in sent and _ent("%s %s · ✅ Entrada simulada (rebote) a %s, apertura del %s. Stop de "
                                                "seguridad %s." % (icon, mkt, num(t["entry"]),
                                                                   t["entry_bar"].strftime("%d/%m"), num(t["stop"]))):
                 sent.add("e|" + kb)
@@ -209,12 +217,12 @@ def main():
                 continue
             xp = t["exit_pending"]
             if t["status"] == "abierta" and xp and "x|" + kb not in sent:
-                if send("%s %s · 🔔 CIERRA el rebote en la próxima apertura (%s: %s). Va %s R ≈ %s €." % (
+                if _ent("%s %s · 🔔 CIERRA el rebote en la próxima apertura (%s: %s). Va %s R ≈ %s €." % (
                         icon, mkt, xp["motivo"], num(xp["close"]), ("%+.1f" % t["open_R"]).replace(".", ","),
                         num(t["open_R"] * RISK, 0))):
                     sent.add("x|" + kb)
             if t["status"] == "cerrada":
-                if "c|" + kb not in sent and send("%s %s · 🔄 %s Rebote cerrado (%s) a %s: %s R ≈ %s € (%s)." % (
+                if "c|" + kb not in sent and _clo(t, mkt, icon, None, "%s %s · 🔄 %s Rebote cerrado (%s) a %s: %s R ≈ %s € (%s)." % (
                         icon, mkt, "🎯" if t["R"] > 0 else "🛑", t["motivo"], num(t["exit_price"]),
                         ("%+.2f" % t["R"]).replace(".", ","), num(t["R"] * RISK, 1),
                         t["exit_bar"].strftime("%d/%m"))):

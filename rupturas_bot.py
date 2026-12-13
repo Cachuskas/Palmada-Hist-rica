@@ -297,6 +297,34 @@ def num(x, dec=None):
     return ("{:,.%df}" % dec).format(x).replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+# ALERTAS SENCILLAS (dic. 2026): por defecto solo una línea por operación (entra / se cierra en tu cuenta virtual).
+# Para volver a las alertas largas con instrucciones de MT5, pon la variable de entorno ALERTAS_DETALLADAS=1.
+SIMPLE = os.environ.get("ALERTAS_DETALLADAS", "") != "1"
+
+
+def _lado(dirn):
+    return "🟢 compra" if int(dirn) == 1 else "🔴 venta"
+
+
+def nota_nueva(icon, mkt, bot, dirn, risk=None, cuando="entra en la próxima apertura"):
+    return "📒 Nueva operación en tu cuenta virtual: %s de %s %s · %s%s · %s." % (
+        _lado(dirn), icon, mkt, bot, (" · riesgo %s €" % num(risk, 2 if risk < 2 else 1)) if risk else "", cuando)
+
+
+def nota_cerrada(icon, mkt, bot, dirn, R, risk=None, motivo=None):
+    eur = (" ≈ %s €" % ("%+.2f" % (R * risk)).replace(".", ",")) if risk else ""
+    return "📒 %s Cerrada en tu cuenta virtual: %s de %s %s · %s%s: %s R%s." % (
+        "🎯" if R > 0 else "🛑", _lado(dirn), icon, mkt, bot, (" (%s)" % motivo) if motivo else "",
+        ("%+.2f" % R).replace(".", ","), eur)
+
+
+def ssend(full, short):
+    """Manda la alerta larga, o en modo sencillo la corta (None = nada, pero se da por avisada)."""
+    if SIMPLE:
+        return True if short is None else send(short)
+    return send(full)
+
+
 def size_line(mkt, dist, price, risk=RISK_EUR):
     if mkt in STOCKS:
         q = risk / dist
@@ -393,7 +421,8 @@ def main():
                 key = "s|" + base + pending["signal_bar"].strftime("%Y-%m-%d")
                 pc = cf.get(pending["signal_bar"], 0) == pending["dir"]
                 pm = cross_mult(xf, pending["signal_bar"], pending["dir"])
-                if key not in sent and send(msg_signal(mkt, icon, strat, pending, rr, pc, pm)):
+                if key not in sent and ssend(msg_signal(mkt, icon, strat, pending, rr, pc, pm),
+                                             nota_nueva(icon, mkt, "Rupturas " + strat[:2], pending["dir"], risk_for(strat, pc, pm))):
                     sent.add(key)
             for t in trades:
                 if t["signal_bar"] + close_after < start:
@@ -403,9 +432,10 @@ def main():
                 tm = cross_mult(xf, t["signal_bar"], t["dir"])
                 if "s|" + kb not in sent:      # la senal llego sin avisar (p. ej. una pasada perdida): avisa igual
                     p_ = dict(dir=t["dir"], stop_dist=t["risk"], ref_price=t["entry"], signal_bar=t["signal_bar"], atr=t["atr"])
-                    if send(msg_signal(mkt, icon, strat, p_, rr, tc, tm)):
+                    if ssend(msg_signal(mkt, icon, strat, p_, rr, tc, tm),
+                             nota_nueva(icon, mkt, "Rupturas " + strat[:2], t["dir"], risk_for(strat, tc, tm), "ya ha entrado")):
                         sent.add("s|" + kb)
-                if "e|" + kb not in sent and send(msg_entry(mkt, icon, strat, t)):
+                if "e|" + kb not in sent and ssend(msg_entry(mkt, icon, strat, t), None):
                     sent.add("e|" + kb)
                 if kb in cclosed:          # el coordinador ya te mandó cerrarla
                     stops.pop(kb, None)
@@ -419,7 +449,8 @@ def main():
                     stops.setdefault(kb, t["stop"])
                 else:
                     stops.pop(kb, None)
-                    if "c|" + kb not in sent and send(msg_close(mkt, icon, strat, t)):
+                    if "c|" + kb not in sent and ssend(msg_close(mkt, icon, strat, t), nota_cerrada(
+                            icon, mkt, "Rupturas " + strat[:2], t["dir"], t["R"], risk_for(strat, tc, tm), t["motivo"])):
                         sent.add("c|" + kb)
                     risk_e = risk_for(strat, tc, tm)
                     rows.append({"mercado": mkt, "estrategia": strat[:2], "lado": "compra" if t["dir"] == 1 else "venta",
@@ -438,7 +469,7 @@ def main():
         return
     if moves:
         txt = "🔧 Actualiza tus stops (rupturas diarias, simulado):\n" + "\n".join(m[1] for m in moves)
-        if send(txt):
+        if ssend(txt, None):
             for kb, _, val in moves:
                 stops[kb] = val
     if rows:

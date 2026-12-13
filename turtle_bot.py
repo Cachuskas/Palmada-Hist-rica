@@ -94,6 +94,17 @@ def units_line(mkt, N, price):
     return rb.size_line(mkt, STOP_N * N, price, RISK_UNIT).replace("arriesgar 1,2 €", "arriesgar 1,25 €")
 
 
+def _usend(j, t, mkt, icon, full):
+    """Modo sencillo: solo se avisa la 1ª unidad (nueva operación); las siguientes las apunta la cuenta virtual."""
+    return rb.ssend(full, rb.nota_nueva(icon, mkt, "Tortuga", t["dir"], RISK_UNIT,
+                                        "ha entrado (puede añadir hasta 4 unidades si sigue a favor)") if j == 0 else None)
+
+
+def _csend(t, mkt, icon, full):
+    return rb.ssend(full, rb.nota_cerrada(icon, mkt, "Tortuga (%d unidades)" % len(t["units"]), t["dir"], t["R"],
+                                          RISK_UNIT, t["motivo"]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", action="store_true")
@@ -132,13 +143,13 @@ def main():
             kb = "%s|%s" % (mkt, t["start"].strftime("%Y-%m-%d"))
             for j, (ud, up) in enumerate(t["units"]):
                 ku = "u%d|%s" % (j + 1, kb)
-                if ku not in sent and send("%s %s · 🐢 ✅ Unidad %d/%d %s ejecutada a %s (%s). Stop de TODAS → %s." % (
+                if ku not in sent and _usend(j, t, mkt, icon, "%s %s · 🐢 ✅ Unidad %d/%d %s ejecutada a %s (%s). Stop de TODAS → %s." % (
                         icon, mkt, j + 1, MAX_UNITS, "compra" if t["dir"] == 1 else "venta", num(up),
                         ud.strftime("%d/%m"), num(up - t["dir"] * STOP_N * t["N"]))):
                     sent.add(ku)
             if t["status"] == "cerrada":
                 kc = "c|" + kb
-                if kc not in sent and send("%s %s · 🐢 %s Turtle cerrado por %s (%d unidades): %s R ≈ %s € (%s)." % (
+                if kc not in sent and _csend(t, mkt, icon, "%s %s · 🐢 %s Turtle cerrado por %s (%d unidades): %s R ≈ %s € (%s)." % (
                         icon, mkt, "🎯" if t["R"] > 0 else "🛑", t["motivo"], len(t["units"]),
                         ("%+.2f" % t["R"]).replace(".", ","), num(t["R"] * RISK_UNIT, 1), t["exit_bar"].strftime("%d/%m"))):
                     sent.add(kc)
@@ -200,7 +211,7 @@ def main():
         except Exception:  # noqa: BLE001
             pass
         msg += ["Cada unidad arriesga 1,25 €."]
-        if send("\n".join(msg)):
+        if rb.ssend("\n".join(msg), None):
             sent.add(kd)
     if rows:
         pd.DataFrame(rows).to_csv(TRADES, index=False)

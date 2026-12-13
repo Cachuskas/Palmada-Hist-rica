@@ -34,12 +34,13 @@ REB_UP, REB_DOWN = 1.5, 0.5
 num, send = rb.num, rb.send
 # bots que solo compran en indices y acciones (dic. 2026)
 LONG_ONLY_BOTS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks",
-                  "Semanal S1", "Semanal S5", "Semanal 52s", "Turtle"}
+                  "Semanal S1", "Semanal S5", "Semanal 52s", "Turtle", "Mensual S1", "Mensual S5", "Mensual 12m"}
 # bots cuyas aperturas pueden mandar cerrar otras operaciones (los diarios, que avisan la víspera)
 TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks", "Rebotes RSI2", "Kevin (impulsos)"}
 FILEBOT = {"Rupturas S1": "rupturas", "Rupturas S5": "rupturas", "Soportes": "soportes", "52 semanas": "max52",
            "Order Blocks": "ob", "Rebotes RSI2": "rebotes",
-           "Semanal S1": "semanal", "Semanal S5": "semanal", "Semanal 52s": "semanal"}
+           "Semanal S1": "semanal", "Semanal S5": "semanal", "Semanal 52s": "semanal",
+           "Mensual S1": "mensual", "Mensual S5": "mensual", "Mensual 12m": "mensual"}
 
 
 def ts(x):
@@ -211,6 +212,22 @@ def build(start=None, cache=None, errors=None):
                 errors.append("Semanal %s: %s" % (mkt, str(e)[:40]))
     except Exception as e:  # noqa: BLE001
         errors.append("semanal_bot no está en el repo (%s)" % str(e)[:40])
+    try:   # bot mensual: igual que el semanal
+        import mensual_bot as mw
+        for mkt, sym, cost, ca, icon in rb.MARKETS:
+            try:
+                for lab, kb, t in mw.trades_for_coordinator(mkt, get(sym, ca), cost):
+                    if t["status"] == "señal":
+                        add(lab, mkt, kb, t["dir"], day(t["signal_bar"]) + DAY, None, None, None, "señal", None, None,
+                            0.0, t["signal_bar"])
+                    else:
+                        add(lab, mkt, kb, t["dir"], day(t["entry_bar"] - pd.offsets.MonthBegin(1)),
+                            t["exit_bar"] and day(t["exit_bar"]), t["entry"], t["stop"], t["status"], t["R"],
+                            t.get("open_R"), mw.RISK, t["signal_bar"])
+            except Exception as e:  # noqa: BLE001
+                errors.append("Mensual %s: %s" % (mkt, str(e)[:40]))
+    except Exception as e:  # noqa: BLE001
+        errors.append("mensual_bot no está en el repo (%s)" % str(e)[:40])
     for a_, sym in (("ETH", "ETH-USD"),):
         if a_ not in opens:
             try:
@@ -287,9 +304,13 @@ def main():
         nuevo = "venta" if r.dir == 1 else "compra"
         cuando = "en la próxima apertura" if np.isnan(ev["px"]) else "(apertura del %s, a %s)" % (
             ev["when"].strftime("%d/%m"), num(ev["px"]))
-        msgs.append((key, "🔁 CIERRA tu %s de %s en %s %s: el bot %s acaba de dar una %s en ese mercado. "
-                     "Entrada %s." % (lado, r.bot, r.mercado, cuando, ev["by"], nuevo,
-                                      num(r.entry) if r.entry is not None else "—")))
+        if rb.SIMPLE:
+            msgs.append((key, "📒 🔁 Cerrada antes de tiempo en tu cuenta virtual: %s de %s (%s), porque %s ha dado una %s "
+                         "en ese mercado." % (lado, r.mercado, r.bot, ev["by"], nuevo)))
+        else:
+            msgs.append((key, "🔁 CIERRA tu %s de %s en %s %s: el bot %s acaba de dar una %s en ese mercado. "
+                         "Entrada %s." % (lado, r.bot, r.mercado, cuando, ev["by"], nuevo,
+                                          num(r.entry) if r.entry is not None else "—")))
     for i in df.index[df.bot == "Rebotes RSI2"]:
         r = df.loc[i]
         if r.te < start.normalize() or r.status not in ("señal", "abierta"):
@@ -301,6 +322,9 @@ def main():
             txt = "⭐ con tendencia comprada (%s) → riesgo x1,5 = %s €" % (r.get("trend_by"), num(r.eur_riesgo, 1))
         else:
             txt = "sin tendencia comprada en ese mercado → riesgo x0,5 = %s €" % num(r.eur_riesgo, 1)
+        if rb.SIMPLE:
+            sent.add(key)      # en modo sencillo el tamaño del rebote ya lo aplica la cuenta virtual
+            continue
         msgs.append((key, "🔄 Ajuste para el rebote de %s: %s. Calcula el tamaño con ese riesgo." % (r.mercado, txt)))
     for key, m in msgs:
         if send(m):

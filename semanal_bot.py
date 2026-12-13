@@ -139,7 +139,8 @@ def main():
                 continue
             if pending and pending["signal_bar"] + pd.Timedelta(days=8) >= start:
                 kk = "s|" + key(mkt, strat, pending["signal_bar"])
-                if kk not in sent and send(msg_signal(mkt, icon, strat, pending, trail, am)):
+                if kk not in sent and rb.ssend(msg_signal(mkt, icon, strat, pending, trail, am),
+                                             rb.nota_nueva(icon, mkt, "Semanal " + strat, pending["dir"], RISK, "entra el lunes en la apertura")):
                     sent.add(kk)
             for t in trades:
                 if t["signal_bar"] + pd.Timedelta(days=8) < start:
@@ -148,13 +149,13 @@ def main():
                 if "s|" + kb not in sent:
                     p_ = dict(dir=t["dir"], stop_ref=t["stop"], ref_price=t["entry"], signal_bar=t["signal_bar"],
                               atr=t["atr"])
-                    if send(msg_signal(mkt, icon, strat, p_, trail, am)):
+                    if rb.ssend(msg_signal(mkt, icon, strat, p_, trail, am), rb.nota_nueva(icon, mkt, "Semanal " + strat, t["dir"], RISK, "ya ha entrado")):
                         sent.add("s|" + kb)
-                if "e|" + kb not in sent and send("🗓️ %s %s · Semanal %s · ✅ Entrada simulada a %s (apertura de la semana "
+                if "e|" + kb not in sent and rb.ssend("🗓️ %s %s · Semanal %s · ✅ Entrada simulada a %s (apertura de la semana "
                                                    "del lunes %s). SL inicial %s · sin TP (stop dinámico semanal)." % (
                                                        icon, mkt, strat, num(t["entry"]),
                                                        (t["entry_bar"] - pd.Timedelta(days=4)).strftime("%d/%m"),
-                                                       num(t["stop"]))):
+                                                       num(t["stop"])), None):
                     sent.add("e|" + kb)
                 if kb in cclosed:          # el coordinador ya te mandó cerrarla
                     stops.pop(kb, None)
@@ -168,9 +169,10 @@ def main():
                     stops.setdefault(kb, t["stop"])
                 else:
                     stops.pop(kb, None)
-                    if "c|" + kb not in sent and send("🗓️ %s %s · Semanal %s · %s Operación cerrada por %s: %s R (%s €)." % (
+                    if "c|" + kb not in sent and rb.ssend("🗓️ %s %s · Semanal %s · %s Operación cerrada por %s: %s R (%s €)." % (
                             icon, mkt, strat, "🎯" if t["R"] > 0 else "🛑", t["motivo"],
-                            ("%+.2f" % t["R"]).replace(".", ","), num(t["R"] * RISK, 2))):
+                            ("%+.2f" % t["R"]).replace(".", ","), num(t["R"] * RISK, 2)),
+                            rb.nota_cerrada(icon, mkt, "Semanal " + strat, t["dir"], t["R"], RISK, t["motivo"])):
                         sent.add("c|" + kb)
                     rows.append({"mercado": mkt, "estrategia": strat, "lado": "compra" if t["dir"] == 1 else "venta",
                                  "senal": t["signal_bar"].date(), "entrada": round(t["entry"], 4),
@@ -183,7 +185,7 @@ def main():
         print("Total: %d operaciones, %+.0f € con 5 € por operación" % (len(b), b.R.sum() * RISK))
         return
     if moves:
-        if send("🔧 Actualiza tus stops (bot semanal, simulado):\n" + "\n".join(m[1] for m in moves)):
+        if rb.ssend("🔧 Actualiza tus stops (bot semanal, simulado):\n" + "\n".join(m[1] for m in moves), None):
             for kb, _, val in moves:
                 stops[kb] = val
     if rows:
