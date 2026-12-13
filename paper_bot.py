@@ -44,7 +44,10 @@ STRATS = [
     ("S4 Ruptura ATR RR3 stop3", ["13"], 3.0, 3.0, 0.20),
     ("S5 Keltner+ATR RR3 stop3", ["12", "13"], 3.0, 3.0, 0.21),
 ]
-FEE, SLIP, HOLD = 0.001, 0.0001, 48        # 0,1% + 0,01% por lado; maximo 48 velas H4 (8 dias) por operacion
+FEE, SLIP, HOLD = 0.001, 0.0001, 120       # 0,1% + 0,01% por lado; maximo 120 velas H4 (20 dias) por operacion
+TRAIL_ATR = 3.0   # dic. 2026: SIN objetivo fijo; stop dinamico a 3 ATR del mejor cierre (solo se mueve a favor).
+                  # Backtest 2018-hoy (BTC/ETH/SOL): S1 de +0,26/+0,20 R a +1,21/+0,54 R (2018-21 / 2022-hoy); en la
+                  # cuenta +344 / +166 €/año, ratio 2018-21 de 5,76 a 8,86 y 2022-hoy de 4,33 a 4,16.
 RISK, CAPITAL = 0.01, 10_000               # 1% del capital ficticio por operacion
 HISTORY_DAYS = 420                         # historia para calentar los filtros de tendencia
 DATA_DIR, CONFIG, TRADES = "paper_data", "paper_config.json", "paper_trades.csv"
@@ -113,10 +116,11 @@ def signal(d, keys):
 
 
 # ------------------------------------------------------------------ motor (misma logica que bt.run_backtest)
-def simulate(d, up, down, sg, rr, am, start_idx, warmup, fee=FEE, slip=SLIP, hold=HOLD):
+def simulate(d, up, down, sg, rr, am, start_idx, warmup, fee=FEE, slip=SLIP, hold=HOLD, trail=TRAIL_ATR):
     """Devuelve (operaciones, señal_pendiente). Una sola posicion a la vez, como en el backtest.
-    Entrada en la apertura de la vela siguiente a la señal. Si en una vela se tocan stop y objetivo,
-    se asume que salta el stop primero. Operaciones sin cerrar -> status 'abierta'."""
+    Entrada en la apertura de la vela siguiente a la señal. Stop inicial a am ATR; SIN objetivo fijo (rr ya no se usa):
+    el stop sigue al mejor cierre a `trail` ATR y solo se mueve a favor. Si abre con hueco por encima del stop,
+    se sale a la apertura. Maximo `hold` velas. Operaciones sin cerrar -> status 'abierta'."""
     o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
     a = bt.atr(d, 14).values
     s, lo_ok, sh_ok = sg.values, up.values, down.values
@@ -136,26 +140,28 @@ def simulate(d, up, down, sg, rr, am, start_idx, warmup, fee=FEE, slip=SLIP, hol
             pending = dict(signal_bar=d.index[i], dir=dr, ref_price=c[i], stop_dist=risk)
             continue
         entry = o[e]
-        stop, tp = entry - dr * risk, entry + dr * rr * risk
-        end = min(e + hold, n)
-        hi, lo = h[e:end], l[e:end]
-        sl, tpp = (lo <= stop, hi >= tp) if dr == 1 else (hi >= stop, lo <= tp)
-        nsl = int(sl.argmax()) if sl.any() else len(hi)
-        ntp = int(tpp.argmax()) if tpp.any() else len(hi)
+        stop = init = entry - dr * risk
         cost = 2 * (fee + slip) * entry / risk
-        if nsl == len(hi) and ntp == len(hi):
-            if e + hold <= n:                         # 48 velas cumplidas: cierre por tiempo
+        best, k, R = c[e], None, None
+        for t in range(e, min(e + hold, n)):
+            if (l[t] <= stop) if dr == 1 else (h[t] >= stop):
+                xp = (min(o[t], stop) if dr == 1 else max(o[t], stop)) if t > e else stop
+                k, R, status = t, dr * (xp - entry) / risk - cost, "cerrada"
+                why = "stop dinámico" if (stop - init) * dr > 1e-12 else "stop"
+                break
+            best = max(best, c[t]) if dr == 1 else min(best, c[t])
+            new = best - dr * trail * a[t]
+            stop = max(stop, new) if dr == 1 else min(stop, new)
+        if k is None:
+            if e + hold <= n:                         # tiempo maximo cumplido
                 k, xp, why, status = e + hold - 1, c[e + hold - 1], "tiempo", "cerrada"
                 R = dr * (xp - entry) / risk - cost
             else:                                     # sigue abierta
                 k, xp, why, status = n - 1, c[n - 1], "-", "abierta"
                 R = dr * (xp - entry) / risk
-        elif nsl <= ntp:
-            k, xp, why, status, R = e + nsl, stop, "stop", "cerrada", -1.0 - cost
-        else:
-            k, xp, why, status, R = e + ntp, tp, "objetivo", "cerrada", rr - cost
-        out.append(dict(signal_bar=d.index[i], entry_bar=d.index[e], dir=dr, entry=entry, stop=stop, tp=tp,
-                        exit_bar=d.index[k], exit_price=xp, motivo=why, R=R, status=status, velas=k - e + 1))
+        out.append(dict(signal_bar=d.index[i], entry_bar=d.index[e], dir=dr, entry=entry, stop=init, tp=np.nan,
+                        cur_stop=stop, exit_bar=d.index[k], exit_price=xp, motivo=why, R=R, status=status,
+                        velas=k - e + 1))
         busy = k if status == "cerrada" else n + hold
     return out, pending
 

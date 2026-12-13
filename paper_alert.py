@@ -64,19 +64,19 @@ def coin(x):
 def signal_msg(p):
     side = "🟢 LARGO (compra)" if p["dir"] == 1 else "🔴 CORTO (venta)"
     ref, dist, d = p["ref_price"], p["stop_dist"], p["dir"]
-    sl, tp = ref - d * dist, ref + d * p["rr"] * dist
+    sl = ref - d * dist
     asset = p["activo"].split("/")[0]
     txt = (f"🪙 SEÑAL {p['activo']} · {p['estrategia'].split()[0]} (simulado)\n{side}\n"
             f"Referencia ~{price(ref)} (la entrada simulada es la apertura de la vela que acaba de empezar)\n"
-            f"🛑 Stop ~{price(sl)}  |  🎯 Objetivo ~{price(tp)}  (RR {p['rr']:g}:1)\n"
+            f"🛑 Stop inicial ~{price(sl)}  |  sin objetivo: stop dinámico a {pb.TRAIL_ATR:g} ATR del mejor cierre\n"
             f"💶 Arriesga {RISK_EUR:g} € → tamaño ≈ {coin(RISK_EUR / dist)} {asset} "
             f"(5 € ÷ {price(dist)} de distancia al stop; precio en USDT, aprox.). "
-            f"Si ganas: ≈ +{RISK_EUR * p['rr']:g} €\n{p['estrategia']}")
+            f"Deja correr la ganancia (máximo {pb.HOLD // 6} días)\n{p['estrategia']}")
     return sm.with_line(txt, p["dir"], mkt=p["activo"])
 
 
 def close_msg(r):
-    why = {"stop": "STOP", "objetivo": "OBJETIVO", "tiempo": "TIEMPO (8 dias)"}.get(r.motivo, r.motivo)
+    why = {"stop": "STOP", "stop dinámico": "STOP DINÁMICO", "objetivo": "OBJETIVO", "tiempo": "TIEMPO (%d dias)" % (pb.HOLD // 6)}.get(r.motivo, r.motivo)
     return (f"CIERRE {r.activo} · {r.estrategia.split()[0]}\n{r.lado} cerrado por {why}\n"
             f"Entrada {price(r.entry)} → salida {price(r.exit_price)}\n"
             f"{'🎯' if r.R > 0 else '🛑'} Resultado: {r.R:+.2f} R ≈ {r.R * RISK_EUR:+.2f} € con {RISK_EUR:g} € de riesgo (con costes simulados)")
