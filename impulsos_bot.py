@@ -224,22 +224,49 @@ def _pivots_alt(d):
     return alt
 
 
+def _alt_events(d):
+    """Zigzag CAUSAL: recorre los giros en el orden en que se confirman (K velas despues) y devuelve cada estado
+    nuevo del ultimo tramo como (alt_hasta_ese_momento[-4:], indice_de_anulacion). Si mas tarde se confirma un giro
+    mas extremo del mismo tipo, el tramo cambia: la orden del tramo viejo se anula ese dia (en vivo no se sabe antes)."""
+    h, l, n = d.high.values, d.low.values, len(d)
+    piv = []
+    for i in range(K, n - K):
+        if h[i] == h[i - K:i + K + 1].max():
+            piv.append((i, "H", h[i]))
+        if l[i] == l[i - K:i + K + 1].min():
+            piv.append((i, "L", l[i]))
+    piv.sort()
+    alt, ev = [], []
+    for p in piv:
+        if alt and alt[-1][1] == p[1]:
+            if not ((p[1] == "H" and p[2] > alt[-1][2]) or (p[1] == "L" and p[2] < alt[-1][2])):
+                continue
+            if ev and ev[-1][0][-1] == alt[-1]:
+                ev[-1][1] = p[0] + K          # el tramo anterior deja de valer al confirmarse este giro
+            alt[-1] = p
+        else:
+            alt.append(p)
+        if len(alt) >= 4:
+            ev.append([list(alt[-4:]), None])
+    return ev
+
+
 def kevin_setups(d, g=GOLD):
     """Cada setup lleva sus eventos diarios: activa/desactiva (segun el RSI del cierre anterior), ejecucion,
     anulacion y cierre. 'ok_for' = el RSI del cierre del dia t-1 permite tener la orden puesta el dia t."""
     h, l, c = d.high.values, d.low.values, d.close.values
     a_, r = atr(d).values, rsi(d.close)
     idx, n = d.index, len(d)
-    alt = _pivots_alt(d)
     out, busy = [], 0
-    for j in range(3, len(alt)):
-        o_, b = alt[j - 1], alt[j]
-        corr, leg, i = abs(alt[j - 2][2] - alt[j - 1][2]), abs(b[2] - o_[2]), b[0]
+    for al, cancel in _alt_events(d):
+        o_, b = al[-2], al[-1]
+        corr, leg, i = abs(al[-3][2] - al[-2][2]), abs(b[2] - o_[2]), b[0]
+        bos_ref = al[-3][2]
         conf = i + K
         if conf >= n or conf < 201 or conf <= busy or np.isnan(a_[i]):
             continue
         up = b[1] == "H"
-        bos = b[2] > alt[j - 2][2] if up else b[2] < alt[j - 2][2]
+        bos = b[2] > bos_ref if up else b[2] < bos_ref
         if not bos or leg < MIN_ATR * a_[i] or leg < DOM * corr:
             continue
         if np.isnan(r[conf - 1]) or (up and r[conf - 1] < 50) or ((not up) and r[conf - 1] > 50):
@@ -256,6 +283,9 @@ def kevin_setups(d, g=GOLD):
                  status="pendiente", fill=None, exit=None, R=None, why=None)
         active, fill = False, None
         for t in range(conf + 1, min(conf + 1 + KV_VALID, n + 1)):
+            if cancel is not None and t > cancel and t <= n:
+                s.update(status="anulada", why="el impulso hizo un extremo nuevo: la orden se recalcula", exit=idx[cancel])
+                break
             want = ok_for(t) if t <= n else False
             if want != active:     # se decide al cierre del dia t-1
                 s["events"].append(("on" if want else "off", idx[t - 1]))
