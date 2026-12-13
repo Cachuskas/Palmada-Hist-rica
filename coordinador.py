@@ -99,12 +99,12 @@ num, send = rb.num, rb.send
 # bots que solo compran en indices y acciones (dic. 2026)
 LONG_ONLY_BOTS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks",
                   "Semanal S1", "Semanal S5", "Semanal 52s", "Turtle", "Mensual S1", "Mensual S5", "Mensual 12m",
-                  "Pullback", "Retesteo"}
+                  "Pullback", "Retesteo", "RSI 3"}
 # bots cuyas aperturas pueden mandar cerrar otras operaciones (los diarios, que avisan la víspera)
 TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks", "Rebotes RSI2", "Kevin (impulsos)",
-            "Pullback", "Retesteo"}
+            "Pullback", "Retesteo", "RSI 3"}
 FILEBOT = {"Rupturas S1": "rupturas", "Rupturas S5": "rupturas", "Soportes": "soportes", "52 semanas": "max52",
-           "Order Blocks": "ob", "Rebotes RSI2": "rebotes", "Pullback": "pullback", "Retesteo": "pullback",
+           "Order Blocks": "ob", "Rebotes RSI2": "rebotes", "Pullback": "pullback", "Retesteo": "pullback", "RSI 3": "pullback",
            "Semanal S1": "semanal", "Semanal S5": "semanal", "Semanal 52s": "semanal",
            "Mensual S1": "mensual", "Mensual S5": "mensual", "Mensual 12m": "mensual"}
 

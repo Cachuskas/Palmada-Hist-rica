@@ -18,6 +18,9 @@ Backtest 1995-hoy (19 mercados, costes, dia a dia sin mirar el futuro; ajustes e
             entrar al azar en tendencia con la misma salida da +1,49 / +1,13 R. Positivo en 17 de 19 mercados.
   Retesteo: +2,08 / +1,91 R, ~30 operaciones/año, ~300 €/año. Positivo en 18 de 19 mercados.
   Las dos juntas en la cuenta (bots afinados y reglas E/A x0,25): ratio de 6,42 / 11,62 a 6,79 / 12,62.
+  RSI 3 (dic. 2026, "doble RSI" afinado): el RSI(3) cae por debajo de 10 con el cierre sobre la EMA 200; SL en el
+            minimo de 10 velas; misma salida. +3,42 / +4,12 R, ~17 operaciones/año, ~325 €/año; al azar con la
+            misma salida +1,52 / +0,96 R. En la cuenta: ratio 5,12 / 10,14 -> 5,44 / 11,20.
 Aciertan ~1 de cada 6: casi todo el beneficio viene de pocas operaciones muy grandes. Riesgo: 5 € por operacion.
 
 Uso:
@@ -38,14 +41,16 @@ import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
-KINDS = ("Pullback", "Retesteo")
+KINDS = ("Pullback", "Retesteo", "RSI 3")
 SKIP = set()
 PB_ATR, PB_LOOK = 3.0, 20                   # pullback: caida en ATR desde el maximo cierre de 20 velas
 RT_LOOK, RT_WIN = 55, 20                    # retesteo: maximo de 55 dias, hasta 20 velas despues de romperlo
 SL_BARS, BUF, TRAIL_ATR, MAX_BARS = 3, 0.0, 8.0, 250
+RSI_N, RSI_MAX, RSI_SL_BARS = 3, 10, 10
+SKIP_GAP_RSI = True        # "RSI 3": RSI(3) por debajo de 10, SL en el minimo de 10 velas
 STATE, TRADES = "pullback_state.json", "pullback_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
-ICON = {"Pullback": "↩️", "Retesteo": "🔁"}
+ICON = {"Pullback": "↩️", "Retesteo": "🔁", "RSI 3": "📉"}
 
 
 def _atr(d, n=14):
@@ -64,6 +69,14 @@ def signals(d, kind):
         sig = up & (dd >= PB_ATR) & (dd.shift() < PB_ATR)
         ext = L.rolling(SL_BARS).min()
         lvl = C.rolling(PB_LOOK).max()
+    elif kind == "RSI 3":
+        dl = C.diff()
+        u = dl.clip(lower=0).ewm(alpha=1 / RSI_N, adjust=False).mean()
+        dn = (-dl.clip(upper=0)).ewm(alpha=1 / RSI_N, adjust=False).mean()
+        r = 100 - 100 / (1 + u / dn)
+        sig = up & (r < RSI_MAX) & ~(r.shift() < RSI_MAX)
+        ext = L.rolling(RSI_SL_BARS).min()
+        lvl = r
     else:
         hh = H.rolling(RT_LOOK).max().shift(1)
         brk = C > hh
@@ -102,12 +115,14 @@ def engine(d, cost, kind="Pullback"):
             continue
         stop = ext[t] - BUF * a[t]
         if t == n - 1:          # señal en la ultima vela cerrada: entrada en la proxima apertura
-            if c[t] - stop < 0.2 * a[t]:
+            if c[t] - stop < 0.2 * a[t] and kind != "RSI 3":
                 stop = c[t] - 0.3 * a[t]
             return out, dict(dir=1, level=lvl[t], stop_ref=stop, ref_price=c[t], signal_bar=idx[t], atr=a[t], kind=kind)
         entry = o[t + 1]
-        if entry - stop < 0.2 * a[t]:       # abre casi en el stop (o por debajo): se entra igual con un stop de 0,3 ATR
-            stop = entry - 0.3 * a[t]
+        if entry - stop < 0.2 * a[t]:       # abre casi en el stop (o por debajo)
+            if kind == "RSI 3" and SKIP_GAP_RSI:
+                continue                      # RSI 3: no se entra (el aviso ya lo dice)
+            stop = entry - 0.3 * a[t]         # Pullback y Retesteo: se entra igual con un stop de 0,3 ATR
         pos = dict(signal_bar=idx[t], entry_bar=idx[t + 1], dir=1, level=lvl[t], entry=entry, stop=stop, cur_stop=stop,
                    risk=entry - stop, atr=a[t], status="abierta", exit_bar=None, R=None, motivo=None, open_R=None,
                    kind=kind, _e=t + 1, _best=entry)
@@ -123,6 +138,10 @@ def msg_signal(mkt, icon, p, mult=1.0):
         why_line = "Ha caído %g ATR desde el cierre más alto de 20 días (%s) dentro de una tendencia alcista." % (
             PB_ATR, num(p["level"]))
         porque = "Por qué: en tendencia alcista, las caídas fuertes y rápidas suelen recuperarse."
+    elif k == "RSI 3":
+        why_line = "El RSI(3) ha caído a %s (por debajo de %d) dentro de una tendencia alcista (sobre la EMA 200)." % (
+            num(p["level"], 1), RSI_MAX)
+        porque = "Por qué: en tendencia alcista, las sobreventas extremas suelen rebotar y a veces arrancan tramos largos."
     else:
         why_line = "Rompió el máximo de 55 días (%s) y ha vuelto a tocarlo por arriba, cerrando encima." % num(p["level"])
         porque = "Por qué: el nivel roto suele hacer de soporte cuando el precio vuelve a él."
@@ -136,6 +155,9 @@ def msg_signal(mkt, icon, p, mult=1.0):
         "Sin TP: stop dinámico a %s (%g ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
             num(TRAIL_ATR * p["atr"]), TRAIL_ATR, num(TRAIL_ATR * p["atr"], 0)),
         size_line(mkt, dist, p["ref_price"], risk),
+    ] + ([
+        "⚠️ Si abre por debajo de %s (casi en el stop), NO entres: la señal se anula." % num(p["stop_ref"] + 0.2 * p["atr"])
+    ] if k == "RSI 3" else []) + [
         "",
         porque + " Acierta ~1 de cada 6, pero las buenas suelen ser muy grandes. Solo en demo.",
     ]), 1, mkt=mkt)
@@ -161,8 +183,14 @@ def main():
         send("↩️ Bot de pullbacks y retesteos en marcha (simulado), en velas diarias y solo compras:\n"
              "• Pullback: caída de 3 ATR dentro de una tendencia alcista.\n"
              "• Retesteo: vuelta al máximo de 55 días recién roto.\n"
+             "• RSI 3: el RSI(3) cae por debajo de 10 en tendencia alcista.\n"
              "Entrada en la apertura, stop dinámico y 5 € por operación. Te avisaré de cada operación que entre "
              "o se cierre en tu cuenta virtual.")
+    if not first and not a.backtest and not st.get("rsi_on"):
+        send("📉 Nueva estrategia en el bot de pullbacks: RSI 3 (simulado). Compra cuando el RSI(3) cae por debajo de 10 "
+             "dentro de una tendencia alcista (sobre la EMA 200), SL en el mínimo de 10 velas, stop dinámico de 8 ATR y "
+             "5 € por operación. Te avisaré de cada operación que entre o se cierre en tu cuenta virtual.")
+    st["rsi_on"] = st.get("rsi_on") or datetime.now(timezone.utc).isoformat()
     rows, moves, allR = [], [], {k: [] for k in KINDS}
     cclosed = rb.coord_closed("pullback")
     for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):
@@ -186,14 +214,16 @@ def main():
                 continue
             ic = ICON[kind]
             base = "%s|%s|" % (mkt, kind)
-            if pending and pending["signal_bar"] + close_after >= start:
+            if pending and pending["signal_bar"] + close_after >= (pd.Timestamp(st["rsi_on"]) if kind == "RSI 3" else start):
                 tm = 1.0
-                key = "s|" + base + pending["signal_bar"].strftime("%Y-%m-%d")
+                rsi = kind == "RSI 3"      # puede anularse si abre casi en el stop: en modo sencillo se avisa al entrar
+                key = ("p|" if rsi else "s|") + base + pending["signal_bar"].strftime("%Y-%m-%d")
                 if key not in sent and rb.ssend(msg_signal(mkt, ic + " " + icon, pending, tm),
-                                                rb.nota_nueva(icon, mkt, kind, 1, RISK * tm)):
+                                                None if rsi else rb.nota_nueva(icon, mkt, kind, 1, RISK * tm)):
                     sent.add(key)
+            t0 = pd.Timestamp(st["rsi_on"]) if kind == "RSI 3" else start
             for t in trades:
-                if t["signal_bar"] + close_after < start:
+                if t["signal_bar"] + close_after < t0:
                     continue
                 kb = base + t["signal_bar"].strftime("%Y-%m-%d")
                 tm = 1.0
@@ -242,7 +272,7 @@ def main():
                 stops[kb] = val
     if rows:
         pd.DataFrame(rows).to_csv(TRADES, index=False)
-    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops}, open(STATE, "w"))
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops, "rsi_on": st["rsi_on"]}, open(STATE, "w"))
     print("Pasada completada.")
 
 
