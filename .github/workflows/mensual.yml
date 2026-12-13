@@ -51,5 +51,4 @@ jobs:
             git pull --rebase && git push && exit 0
             sleep 5
           done
-          ex
-          it 1
+          exit 1
