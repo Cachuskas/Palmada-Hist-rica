@@ -263,6 +263,13 @@ def build(start=None, cache=None, errors=None):
                 errors.append("Mensual %s: %s" % (mkt, str(e)[:40]))
     except Exception as e:  # noqa: BLE001
         errors.append("mensual_bot no está en el repo (%s)" % str(e)[:40])
+    try:   # cripto 4h tendencia (Tortuga, 52s y Radge en velas de 4h): solo cuenta en la cuenta virtual y en la racha
+        import cripto4h_bot as c4
+        for lab, mkt, kb, t in c4.trades_for_coordinator():
+            add(lab, mkt, kb, t["dir"], ts(t["te"]), t["tx"] if t["tx"] is not None else None, t["entry"], t["stop"],
+                t["status"], t["R"], t.get("open_R"), c4.RISK[lab.split()[-1]], t["te"])
+    except Exception as e:  # noqa: BLE001
+        errors.append("Cripto 4h tendencia: %s" % str(e)[:60])
     for a_, sym in (("ETH", "ETH-USD"),):
         if a_ not in opens:
             try:
@@ -287,7 +294,7 @@ def build(start=None, cache=None, errors=None):
     # C) cierre si un bot diario abre en contra (incluye señales para mañana)
     trig = df[df.bot.isin(TRIGGERS) & df.status.isin(["abierta", "cerrada", "señal"])]
     events = []
-    for i in df.index[df.status.isin(["abierta", "cerrada"]) & (df.bot != "Turtle")]:
+    for i in df.index[df.status.isin(["abierta", "cerrada"]) & (df.bot != "Turtle") & ~df.bot.str.startswith("Cripto4h")]:
         r = df.loc[i]
         q = trig[(trig.mercado == r.mercado) & (trig.dir == -r.dir) & (trig.te > r.te) & (trig.te < r.tx)]
         if not len(q):

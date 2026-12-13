@@ -1,0 +1,174 @@
+"""
+CRIPTO 4H TENDENCIA (simulado) -> Telegram. Tres estrategias de tendencia en velas de 4 horas de BTC, ETH y SOL:
+  - Tortuga 4h: rotura de 55 velas con orden stop, hasta 4 unidades, stop a 2 N, salida en la rotura contraria de 20.
+  - 52s 4h: cierre por encima del maximo (o por debajo del minimo) de las ultimas 250 velas; stop dinamico a 5 ATR.
+  - Radge 4h: cierre por encima de la media de 100 velas + 3 desviaciones (solo compras); stop 2 ATR, dinamico a 3 ATR.
+Entrada en la siguiente vela. 5 € por operacion (Tortuga: 1,25 € por unidad). Datos de Binance (spot), como el bot
+de criptos 4h que ya tienes.
+
+Backtest 2018-hoy (BTC, ETH, SOL, con comisiones de 0,11 % por lado): Tortuga +1,27 R por operacion, Radge +0,92 R,
+52s +0,86 R (las tres positivas en 2018-2021 y en 2022-hoy). Con el resto de bots: ratio ganancia/caida de 3,95 a
+5,93 (2018-2021) y de 3,98 a 4,33 (2022-hoy), por encima del placebo (operaciones cripto al azar).
+
+Uso:
+  python cripto4h_bot.py              # una pasada (cada 4 horas)
+  python cripto4h_bot.py --test       # mensaje de prueba
+  python cripto4h_bot.py --backtest   # resultados con los datos descargados
+"""
+import argparse
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+
+import rupturas_bot as rb
+import max52_bot as mb
+import turtle_bot as tb
+
+STATE = "cripto4h_state.json"
+COST = 0.0011
+RISK = {"Tortuga": tb.RISK_UNIT, "52s": 5.0, "Radge": 5.0}
+ASSETS = [("BTC", "BTC/USDT", "🟠"), ("ETH", "ETH/USDT", "🔷"), ("SOL", "SOL/USDT", "🟣")]
+DAYS = 500                    # historial de 1h que se descarga en cada pasada (suficiente para 250 velas de 4h)
+LOOK_52 = 250
+RADGE_N, RADGE_K, RADGE_STOP, RADGE_TRAIL, RADGE_MAX = 100, 3.0, 2.0, 3.0, 120
+send = rb.send
+
+
+def h4(symbol, days=DAYS):
+    """Velas de 4h de Binance (solo bloques completos)."""
+    import paper_bot as pb
+    start = int((pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=days)).timestamp() * 1000)
+    path = pb.update_cache(symbol, start)
+    x = pd.read_csv(path)
+    x.index = pd.to_datetime(x.timestamp, unit="ms", utc=True)
+    x = x[~x.index.duplicated()].sort_index()
+    x = x[x.index >= pd.Timestamp(start, unit="ms", tz="UTC")]
+    d = x.resample("4h").agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum",
+                              "timestamp": "count"}).dropna()
+    d = d[d.timestamp == 4].drop(columns="timestamp")        # solo bloques de 4 velas de 1h ya cerradas
+    return d
+
+
+def radge(d, cost=COST):
+    """Ruptura de Bollinger (100 velas, 3 desviaciones), solo compras, con stop dinamico."""
+    o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
+    tr = pd.concat([d.high - d.low, (d.high - d.close.shift()).abs(), (d.low - d.close.shift()).abs()], axis=1).max(axis=1)
+    a = tr.rolling(14).mean().values
+    mid, sd = d.close.rolling(RADGE_N).mean().values, d.close.rolling(RADGE_N).std().values
+    sig = c > mid + RADGE_K * sd
+    out, i, n = [], 0, len(d)
+    while i < n - 1:
+        if not sig[i] or np.isnan(a[i]):
+            i += 1
+            continue
+        e = i + 1
+        entry = o[e]
+        risk = RADGE_STOP * a[i]
+        stop = entry - risk
+        best, j, ex, why = c[e], e, None, None
+        while j < n:
+            if l[j] <= stop:
+                ex, why = (min(o[j], stop) if j > e else stop), "stop"
+                break
+            best = max(best, c[j])
+            if not np.isnan(a[j]):
+                stop = max(stop, best - RADGE_TRAIL * a[j])
+            if j - i >= RADGE_MAX:
+                ex, why = c[j], "tiempo máximo"
+                break
+            j += 1
+        t = dict(dir=1, signal_bar=d.index[i], entry_bar=d.index[e], entry=entry, stop=entry - risk, cur_stop=stop)
+        if ex is None:
+            t.update(status="abierta", exit_bar=None, R=None, open_R=(c[-1] - entry) / risk, motivo=None)
+            out.append(t)
+            break
+        t.update(status="cerrada", exit_bar=d.index[j], R=((ex - entry) - cost * (entry + ex)) / risk, motivo=why)
+        out.append(t)
+        i = j
+    return out
+
+
+def all_trades(d):
+    """{estrategia: [operaciones]} con un formato común (te, tx, entry, stop, status, R, dir, motivo)."""
+    res = {}
+    res["Tortuga"] = [dict(te=t["start"], tx=t["exit_bar"], entry=t["units"][0][1], stop=t["stop"], status=t["status"],
+                           R=t["R"], open_R=t.get("open_R"), dir=t["dir"], motivo=t.get("motivo"), key=t["start"])
+                      for t in tb.engine(d, COST)[0]]
+    old = mb.LOOK
+    try:
+        mb.LOOK = LOOK_52
+        res["52s"] = [dict(te=t["entry_bar"], tx=t["exit_bar"], entry=t["entry"], stop=t["stop"], status=t["status"],
+                           R=t["R"], open_R=t.get("open_R"), dir=t["dir"], motivo=t.get("motivo"), key=t["signal_bar"])
+                      for t in mb.engine(d, COST)[0]]
+    finally:
+        mb.LOOK = old
+    res["Radge"] = [dict(te=t["entry_bar"], tx=t["exit_bar"], entry=t["entry"], stop=t["stop"], status=t["status"],
+                         R=t["R"], open_R=t.get("open_R"), dir=1, motivo=t["motivo"], key=t["signal_bar"])
+                    for t in radge(d)]
+    return res
+
+
+def trades_for_coordinator(cache=None):
+    """Lista (bot, mercado, clave, operacion) para el coordinador y el resumen."""
+    out = []
+    for name, sym, icon in ASSETS:
+        d = cache.get(sym) if cache is not None and sym in cache else h4(sym)
+        if cache is not None:
+            cache[sym] = d
+        for strat, trs in all_trades(d).items():
+            for t in trs:
+                out.append(("Cripto4h " + strat, name, "%s|%s|%s" % (name, strat, pd.Timestamp(t["key"]).strftime("%Y-%m-%d %H")), t))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--test", action="store_true")
+    ap.add_argument("--backtest", action="store_true")
+    a = ap.parse_args()
+    if a.test:
+        sys.exit(0 if send("🪙 Prueba: el bot Cripto 4h tendencia (Tortuga, 52s y Radge en BTC, ETH y SOL) funciona.") else 1)
+    first = not os.path.exists(STATE)
+    st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
+    start, sent = pd.Timestamp(st["start"]), set(st["sent"])
+    if first and not a.backtest:
+        send("🪙 Bot Cripto 4h tendencia en marcha (simulado): Tortuga, máximos de 250 velas y Bollinger de Radge en "
+             "velas de 4 horas de BTC, ETH y SOL, 5 € por operación. Te aviso de cada operación que entra o se cierra "
+             "en tu cuenta virtual.")
+    allR = []
+    for name, sym, icon in ASSETS:
+        try:
+            d = h4(sym, days=3000 if a.backtest else DAYS)
+            res = all_trades(d)
+        except Exception as e:  # noqa: BLE001
+            print("%s: sin datos (%s)" % (name, str(e)[:100]))
+            continue
+        for strat, trs in res.items():
+            if a.backtest:
+                allR += [(strat, t["R"]) for t in trs if t["status"] == "cerrada"]
+                continue
+            for t in trs:
+                if pd.Timestamp(t["te"]) < start:
+                    continue
+                kb = "%s|%s|%s" % (name, strat, pd.Timestamp(t["key"]).strftime("%Y-%m-%d %H"))
+                bot = "Cripto 4h " + strat
+                if "e|" + kb not in sent and send(rb.nota_nueva(icon, name, bot, t["dir"], RISK[strat], "ha entrado")):
+                    sent.add("e|" + kb)
+                if t["status"] == "cerrada" and "c|" + kb not in sent and send(
+                        rb.nota_cerrada(icon, name, bot, t["dir"], t["R"], RISK[strat], t["motivo"])):
+                    sent.add("c|" + kb)
+    if a.backtest:
+        b = pd.DataFrame(allR, columns=["s", "R"])
+        for s_, g in b.groupby("s"):
+            print("%-8s %4d operaciones · acierto %2.0f %% · media %+.2f R" % (s_, len(g), 100 * (g.R > 0).mean(), g.R.mean()))
+        return
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"]}, open(STATE, "w"))
+    print("Pasada completada.")
+
+
+if __name__ == "__main__":
+    main()
