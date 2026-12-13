@@ -109,11 +109,12 @@ def main():
         send("🐢 Bot Turtle en marcha (simulado): roturas de 55 días con órdenes STOP, hasta 4 unidades, stop a 2 N y "
              "salida en la rotura contraria de 20 días, en 17 mercados. 1,25 € por unidad. Cada noche te mando las "
              "órdenes para mañana en un solo mensaje.")
-    rows, allR, lines_near, lines_in = [], [], [], []
+    rows, allR, lines_near, lines_in, lines_old = [], [], [], [], []
     for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
             trades, plan = engine(d, cost)
+            trades = [t for t in trades if rb.allowed(mkt, t["dir"])]   # solo compras en indices y acciones
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))
             continue
@@ -145,28 +146,33 @@ def main():
                              "unidades": len(t["units"]), "entrada_1": round(t["units"][0][1], 4),
                              "salida": round(t["exit_price"], 4), "cierre": t["exit_bar"].date(), "motivo": t["motivo"],
                              "R": round(t["R"], 3), "resultado_eur": round(t["R"] * RISK_UNIT, 2)})
-        # órdenes para mañana
+        # qué hacer mañana
+        vi = (" " + sm.vol_icon(mkt)) if sm.vol_icon(mkt) else ""
         if plan["inpos"]:
-            side = "compra" if plan["dir"] == 1 else "venta"
-            txt = "• %s %s (DENTRO: %s, %d/%d unidades): " % (icon, mkt, side, plan["units"], MAX_UNITS)
-            parts = []
+            if not rb.allowed(mkt, plan["dir"]):
+                continue                    # venta en índice/acción: no se opera
+            op = [t for t in trades if t["status"] == "abierta"]
+            if op and op[-1]["start"] + close_after < start:
+                lines_old.append("%s %s (%s)" % (icon, mkt, "compra" if plan["dir"] == 1 else "venta"))
+                continue
+            side = "COMPRA" if plan["dir"] == 1 else "VENTA"
+            txt = "• %s %s%s · %s con %d de %d unidades · stop de TODAS en %s" % (
+                icon, mkt, vi, side, plan["units"], MAX_UNITS, num(plan["protect"]))
             if plan["add"] is not None:
-                parts.append("añadir %s stop %s (%s)" % ("buy" if plan["dir"] == 1 else "sell", num(plan["add"]),
-                                                          units_line(mkt, plan["N"], plan["add"]).lower()))
-            parts.append("stop de todo %s" % num(plan["protect"]))
-            lines_in.append(txt + " · ".join(parts))
+                txt += " · añade otra unidad si %s a %s (orden %s stop; %s)" % (
+                    "sube" if plan["dir"] == 1 else "baja", num(plan["add"]), "buy" if plan["dir"] == 1 else "sell",
+                    units_line(mkt, plan["N"], plan["add"]).lower())
+            lines_in.append(txt)
         else:
             N_ = plan["N"]
             near_b = plan["buy"] - plan["close"] <= NEAR_N * N_
-            near_s = plan["close"] - plan["sell"] <= NEAR_N * N_
-            if near_b or near_s:
-                parts = []
-                if near_b:
-                    parts.append("buy stop %s (stop %s)" % (num(plan["buy"]), num(plan["buy"] - STOP_N * N_)))
-                if near_s:
-                    parts.append("sell stop %s (stop %s)" % (num(plan["sell"]), num(plan["sell"] + STOP_N * N_)))
-                lines_near.append("• %s %s%s: %s · %s" % (icon, mkt, (" " + sm.vol_icon(mkt)) if sm.vol_icon(mkt) else "",
-                                                          " · ".join(parts), units_line(mkt, N_, plan["close"]).lower()))
+            near_s = plan["close"] - plan["sell"] <= NEAR_N * N_ and rb.allowed(mkt, -1)
+            if near_b:
+                lines_near.append("• %s %s%s · 🟢 COMPRA si sube a %s (orden buy stop) · stop %s · %s" % (
+                    icon, mkt, vi, num(plan["buy"]), num(plan["buy"] - STOP_N * N_), units_line(mkt, N_, plan["buy"]).lower()))
+            if near_s:
+                lines_near.append("• %s %s%s · 🔴 VENTA si baja a %s (orden sell stop) · stop %s · %s" % (
+                    icon, mkt, vi, num(plan["sell"]), num(plan["sell"] + STOP_N * N_), units_line(mkt, N_, plan["sell"]).lower()))
     if a.backtest:
         b = pd.DataFrame(allR, columns=["t", "R"])
         for lab, x in [("todo el historico", b), ("2020-hoy", b[b.t >= pd.Timestamp("2020-01-01", tz="UTC")])]:
@@ -176,17 +182,24 @@ def main():
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     kd = "plan|" + today
     if kd not in sent:
-        msg = ["🐢 Órdenes Turtle para la próxima sesión (simulado)"]
+        msg = ["🐢 TURTLE · qué hacer hoy (simulado)", "",
+               "1️⃣ ÓRDENES NUEVAS: ponlas en MT5 como órdenes pendientes. Solo entran si el precio llega a ese "
+               "nivel. Las que pusiste otros días y ya no salgan aquí, bórralas."] + (lines_near or ["• ninguna hoy"])
+        msg += ["", "2️⃣ TUS POSICIONES TURTLE (las que han entrado desde que activaste el bot): pon el stop donde dice."] + (
+            lines_in or ["• ninguna"])
+        if lines_old:
+            msg += ["", "3️⃣ NO HAGAS NADA con estas: el sistema ya estaba dentro antes de que activaras el bot y "
+                    "llegarías tarde: " + ", ".join(lines_old) + "."]
         try:
             pb_, _d, _b, _v = sm.score(1)
             ps_, _d, _b, _v = sm.score(-1)
-            msg.append("🚦 Semáforo: compras %d/4 · ventas %d/4 (solo informativo; 3-4 = 🟢 históricamente mejores)" % (pb_, ps_))
-            msg.append("🌡️ 🧊 = volatilidad baja en ese mercado (históricamente mejor) · 🔥 = alta (peor)")
+            fav = "las compras" if pb_ > ps_ else ("las ventas" if ps_ > pb_ else "ni compras ni ventas")
+            msg += ["", "ℹ️ Solo información (no cambia lo que tienes que hacer): 🚦 semáforo compras %d/4 · ventas %d/4 → "
+                    "hoy el mercado favorece %s. 🔥 junto a un mercado = está muy movido (históricamente peor); "
+                    "🧊 = tranquilo (mejor)." % (pb_, ps_, fav)]
         except Exception:  # noqa: BLE001
             pass
-        msg += ["", "Posiciones abiertas:"] + (lines_in or ["• ninguna"])
-        msg += ["", "Órdenes de entrada (solo mercados a menos de 2 N de romper):"] + (lines_near or ["• ninguna"])
-        msg += ["", "Quita las órdenes de entrada de los mercados que ya no salgan en la lista. Cada unidad arriesga 1,25 €."]
+        msg += ["Cada unidad arriesga 1,25 €."]
         if send("\n".join(msg)):
             sent.add(kd)
     if rows:
