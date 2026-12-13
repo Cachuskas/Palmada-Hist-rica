@@ -2,7 +2,7 @@ name: Cripto 4h tendencia (simulado)
 
 on:
   schedule:
-    - cron: "13 0,4,8,12,16,20 * * *"   # 13 minutos después de cada cierre de vela de 4h (hora UTC)
+    - cron: "13 * * * *"   # cada hora (el cruce EMA va en velas de 1h; las de 4h solo cambian cada 4 horas)
   workflow_dispatch:
     inputs:
       prueba:
@@ -50,5 +50,4 @@ jobs:
             git pull --rebase && git push && exit 0
             sleep 5
           done
-          exi
-          t 1
+          exit 1
