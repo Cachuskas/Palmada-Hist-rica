@@ -5,7 +5,7 @@ Lleva una cuenta simulada que empieza con 1.000 € el dia que se pone en marcha
 en euros de cada operacion que cierran los bots, con el mismo riesgo que dicen sus avisos:
   Rupturas S1/S5 (2,5 € o 7,5 € con confluencia), Soportes (5 €), Order Blocks (5 €), 52 semanas (5 €)
   (en S1, Soportes, OB y 52 semanas: x2 con cruce de EMAs 12/26 reciente, x0,8 sin el),
-  Rebotes RSI(2) (15 €), Kevin/impulsos (10 €) y Criptos 4h S1-S5 (5 €).
+  Rebotes RSI(2) (15 €), Kevin/impulsos (10 €), Pullback y Retesteo (5 €) y Criptos 4h S1-S5 (5 €).
 Solo cuentan las operaciones cuya senal es posterior al inicio de la cuenta. No opera nada: todo es simulado.
 Aplica las reglas del coordinador: cierres cuando un bot diario abre en contra y rebotes x1,5 / x0,5.
 

@@ -98,11 +98,13 @@ def account_streak(df):
 num, send = rb.num, rb.send
 # bots que solo compran en indices y acciones (dic. 2026)
 LONG_ONLY_BOTS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks",
-                  "Semanal S1", "Semanal S5", "Semanal 52s", "Turtle", "Mensual S1", "Mensual S5", "Mensual 12m"}
+                  "Semanal S1", "Semanal S5", "Semanal 52s", "Turtle", "Mensual S1", "Mensual S5", "Mensual 12m",
+                  "Pullback", "Retesteo"}
 # bots cuyas aperturas pueden mandar cerrar otras operaciones (los diarios, que avisan la víspera)
-TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks", "Rebotes RSI2", "Kevin (impulsos)"}
+TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks", "Rebotes RSI2", "Kevin (impulsos)",
+            "Pullback", "Retesteo"}
 FILEBOT = {"Rupturas S1": "rupturas", "Rupturas S5": "rupturas", "Soportes": "soportes", "52 semanas": "max52",
-           "Order Blocks": "ob", "Rebotes RSI2": "rebotes",
+           "Order Blocks": "ob", "Rebotes RSI2": "rebotes", "Pullback": "pullback", "Retesteo": "pullback",
            "Semanal S1": "semanal", "Semanal S5": "semanal", "Semanal 52s": "semanal",
            "Mensual S1": "mensual", "Mensual S5": "mensual", "Mensual 12m": "mensual"}
 
@@ -139,7 +141,7 @@ def build(start=None, cache=None, errors=None):
                       entry=entry, stop=stop, status=status, R=R, open_R=open_R, base=base_eur, senal=ts(signal)))
 
     mods = {}
-    for name in ("soportes_bot", "ob_bot", "max52_bot", "rebotes_bot"):
+    for name in ("soportes_bot", "ob_bot", "max52_bot", "rebotes_bot", "pullback_bot"):
         try:
             mods[name] = __import__(name)
         except Exception as e:  # noqa: BLE001
@@ -184,6 +186,20 @@ def build(start=None, cache=None, errors=None):
                         day(pend["signal_bar"]) + DAY, None, None, None, "señal", None, None, 0.0, pend["signal_bar"])
             except Exception as e:  # noqa: BLE001
                 errors.append("%s %s: %s" % (lab, mkt, str(e)[:40]))
+        pbm = mods.get("pullback_bot")
+        if pbm and mkt not in getattr(pbm, "SKIP", set()):
+            for kind in pbm.KINDS:
+                try:
+                    trades, pend = pbm.engine(raw, cost, kind)
+                    for t in trades:
+                        add(kind, mkt, "%s|%s|%s" % (mkt, kind, t["signal_bar"].strftime("%Y-%m-%d")), t["dir"],
+                            day(t["entry_bar"]), t["exit_bar"] and day(t["exit_bar"]), t["entry"], t["stop"], t["status"],
+                            t["R"], t.get("open_R"), pbm.RISK, t["signal_bar"])
+                    if pend:
+                        add(kind, mkt, "%s|%s|%s" % (mkt, kind, pend["signal_bar"].strftime("%Y-%m-%d")), pend["dir"],
+                            day(pend["signal_bar"]) + DAY, None, None, None, "señal", None, None, 0.0, pend["signal_bar"])
+                except Exception as e:  # noqa: BLE001
+                    errors.append("%s %s: %s" % (kind, mkt, str(e)[:40]))
         ob = mods.get("ob_bot")
         if ob and mkt not in getattr(ob, "SKIP", set()):
             try:
