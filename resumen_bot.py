@@ -80,8 +80,11 @@ def summary(df, st, errors):
         L += ["   • %s: %d (%s)" % (b, r.n, eur(r.f)) for b, r in g.iterrows()]
         L.append("   Riesgo si saltaran todos los stops iniciales: %s" % eur(-ab.eur_riesgo.sum()))
     try:
-        malos = [k for k, v in json.load(open("coordinador_state.json")).get("racha", {}).items() if v]
+        cst = json.load(open("coordinador_state.json"))
+        malos = [k for k, v in cst.get("racha", {}).items() if v]
         L.append("⚠️ En racha mala (mitad de riesgo): %s" % (", ".join(sorted(malos)) if malos else "ninguno"))
+        if cst.get("racha_cuenta"):
+            L.append("🧯 Toda la cuenta está en racha mala: operaciones nuevas a mitad de riesgo")
     except Exception:  # noqa: BLE001
         pass
     L += ["", "📊 Cerradas: %d" % len(cl)]

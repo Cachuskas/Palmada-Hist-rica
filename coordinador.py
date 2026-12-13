@@ -35,6 +35,11 @@ REB_UP, REB_DOWN = 1.5, 0.5
 # operacion va a STREAK_MULT del riesgo. Backtest 1995-hoy: peor caida de -738 € a -405 €, ratio ganancia/caida
 # de 2,40 a 3,59 (por encima del placebo en 1995-2010 y en 2011-hoy); gana un 18 % menos.
 STREAK_N, STREAK_MULT = 10, 0.5
+# F) racha mala de TODA la cuenta (dic. 2026): si las ultimas ACCT_N operaciones cerradas de la cuenta (todos los bots
+# juntos, ya con la regla E) suman perdidas, las siguientes van a ACCT_MULT del riesgo (se suma a la regla E).
+# Backtest 1995-hoy: peor caida de -258 € a -162 € (1995-2010) y de -339 € a -218 € (2011-hoy); ratio de 3,87 a 5,18
+# y de 4,61 a 5,69. Placebo (las mismas operaciones a mitad, al azar): 3,81 y 4,28. Gana un 16-20 % menos.
+ACCT_N, ACCT_MULT = 30, 0.5
 
 
 def family(bot):
@@ -66,6 +71,28 @@ def streaks(df):
         v = last_sum(np.datetime64("2262-01-01"))
         now[f] = (bool(v is not None and v < 0), None if v is None else float(v))
     return now
+def account_streak(df):
+    """Columna 'acct' (True si la operacion entra con la cuenta en racha mala) y (en_racha_ahora, suma_€)."""
+    df["acct"] = False
+    if not len(df):
+        return (False, None)
+    eur = df.R.astype(float) * df.base * df.mult
+    cl = df[df.status == "cerrada"].assign(e=eur).sort_values("tx")
+    txs, cum = cl.tx.values, cl.e.cumsum().values
+
+    def last_sum(t):
+        k = np.searchsorted(txs, t, side="right")
+        if k < ACCT_N:
+            return None
+        return cum[k - 1] - (cum[k - 1 - ACCT_N] if k - 1 - ACCT_N >= 0 else 0.0)
+    for i in df.index:
+        v = last_sum(df.at[i, "te"].to_datetime64()) if df.at[i, "te"] is not None else None
+        if v is not None and v < 0:
+            df.at[i, "acct"] = True
+    v = last_sum(np.datetime64("2262-01-01"))
+    return (bool(v is not None and v < 0), None if v is None else float(v))
+
+
 num, send = rb.num, rb.send
 # bots que solo compran en indices y acciones (dic. 2026)
 LONG_ONLY_BOTS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks",
@@ -311,6 +338,8 @@ def build(start=None, cache=None, errors=None):
             df.at[i, "open_R"] = None
     df.attrs["streak_now"] = streaks(df)
     df.loc[df.streak, "mult"] = df.loc[df.streak, "mult"] * STREAK_MULT
+    df.attrs["acct_now"] = account_streak(df)
+    df.loc[df.acct, "mult"] = df.loc[df.acct, "mult"] * ACCT_MULT
     df["eur_riesgo"] = df.base * df.mult
     if start is not None:
         df = df[df.senal >= start]
@@ -384,6 +413,16 @@ def main():
                          "📒 ✅ %s ha salido de la racha mala: vuelve a su riesgo normal." % f.replace("Turtle", "Tortuga")))
         racha[f] = bool(bad)
     st["racha"] = racha
+    bad, v = df.attrs.get("acct_now", (False, None))
+    if bool(st.get("racha_cuenta", False)) != bad and ("racha_cuenta" in st or bad):
+        if bad:
+            msgs.append(("rc|%s" % datetime.now(timezone.utc).date(),
+                         "📒 🧯 Tu cuenta virtual está en racha mala (las últimas %d operaciones de todos los bots suman %s €): "
+                         "todas las operaciones nuevas van a mitad de riesgo hasta que se recupere." % (ACCT_N, num(v, 0))))
+        else:
+            msgs.append(("rc|%s" % datetime.now(timezone.utc).date(),
+                         "📒 ✅ Tu cuenta virtual ha salido de la racha mala: las operaciones vuelven a su riesgo normal."))
+    st["racha_cuenta"] = bool(bad)
     for key, m in msgs:
         if send(m):
             sent.add(key)

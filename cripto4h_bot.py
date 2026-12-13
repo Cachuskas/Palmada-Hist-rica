@@ -3,6 +3,10 @@ CRIPTO 4H TENDENCIA (simulado) -> Telegram. Tres estrategias de tendencia en vel
   - Tortuga 4h: rotura de 55 velas con orden stop, hasta 4 unidades, stop a 2 N, salida en la rotura contraria de 20.
   - 52s 4h: cierre por encima del maximo (o por debajo del minimo) de las ultimas 250 velas; stop dinamico a 5 ATR.
   - Radge 4h: cierre por encima de la media de 100 velas + 3 desviaciones (solo compras); stop 2 ATR, dinamico a 3 ATR.
+  - EMA 1h (cruce de Alex Ruiz) en velas de 1 HORA: compra cuando la EMA 80 cruza por encima de la EMA 280 y vende
+    (corto) cuando cruza por debajo. Stop en la EMA 80 de la vela de la señal; se cierra en el cruce contrario.
+    Backtest 2018-hoy: 88 operaciones/año, +0,71 R por operacion, unos 311 €/año a 5 €, ningun año en negativo
+    (aunque mas flojo desde 2022: +0,25 R). Coincide a veces con las otras tres: se deja igualmente.
 Entrada en la siguiente vela. 5 € por operacion (Tortuga: 1,25 € por unidad). Datos de Binance (spot), como el bot
 de criptos 4h que ya tienes.
 
@@ -30,7 +34,7 @@ import turtle_bot as tb
 
 STATE = "cripto4h_state.json"
 COST = 0.0011
-RISK = {"Tortuga": tb.RISK_UNIT, "52s": 5.0, "Radge": 5.0}
+RISK = {"Tortuga": tb.RISK_UNIT, "52s": 5.0, "Radge": 5.0, "EMA": 5.0}
 ASSETS = [("BTC", "BTC/USDT", "🟠"), ("ETH", "ETH/USDT", "🔷"), ("SOL", "SOL/USDT", "🟣")]
 DAYS = 500                    # historial de 1h que se descarga en cada pasada (suficiente para 250 velas de 4h)
 LOOK_52 = 250
@@ -38,8 +42,11 @@ RADGE_N, RADGE_K, RADGE_STOP, RADGE_TRAIL, RADGE_MAX = 100, 3.0, 2.0, 3.0, 120
 send = rb.send
 
 
+EMA_FAST, EMA_SLOW = 80, 280
+
+
 def h4(symbol, days=DAYS):
-    """Velas de 4h de Binance (solo bloques completos)."""
+    """Velas de 4h de Binance (solo bloques completos). Guarda tambien las de 1h en H1 para el cruce de EMAs."""
     import paper_bot as pb
     start = int((pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=days)).timestamp() * 1000)
     path = pb.update_cache(symbol, start)
@@ -47,9 +54,11 @@ def h4(symbol, days=DAYS):
     x.index = pd.to_datetime(x.timestamp, unit="ms", utc=True)
     x = x[~x.index.duplicated()].sort_index()
     x = x[x.index >= pd.Timestamp(start, unit="ms", tz="UTC")]
+    d1 = x[["open", "high", "low", "close", "volume"]]
     d = x.resample("4h").agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum",
                               "timestamp": "count"}).dropna()
     d = d[d.timestamp == 4].drop(columns="timestamp")        # solo bloques de 4 velas de 1h ya cerradas
+    d.attrs["h1"] = d1
     return d
 
 
@@ -92,6 +101,49 @@ def radge(d, cost=COST):
     return out
 
 
+def ema_cross(d, cost=COST):
+    """Cruce EMA 80/280 en velas de 1h, largos y cortos. Stop en la EMA 80 de la vela de la señal (minimo 0,2 veces
+    el movimiento medio por vela); salida en la apertura siguiente al cruce contrario, que abre la operacion opuesta."""
+    c = d.close
+    f, s_ = c.ewm(span=EMA_FAST, adjust=False).mean(), c.ewm(span=EMA_SLOW, adjust=False).mean()
+    up = ((f > s_) & (f.shift() <= s_.shift())).values
+    dn = ((f < s_) & (f.shift() >= s_.shift())).values
+    o, h, l, cl, F = d.open.values, d.high.values, d.low.values, c.values, f.values
+    out, i, n = [], EMA_SLOW + 20, len(d)
+    while i < n - 1:
+        if not (up[i] or dn[i]):
+            i += 1
+            continue
+        dr = 1 if up[i] else -1
+        e = i + 1
+        entry, stop = o[e], F[i]
+        mv = np.abs(cl[i] - cl[i - 14:i]).mean()
+        risk = dr * (entry - stop)
+        if risk < 0.2 * mv:
+            stop, risk = entry - dr * 0.2 * mv, 0.2 * mv
+        j, ex, why, jx = e, None, None, None
+        while j < n:
+            if (dr == 1 and l[j] <= stop) or (dr == -1 and h[j] >= stop):
+                ex = stop if j == e else (min(o[j], stop) if dr == 1 else max(o[j], stop))
+                why, jx = "stop", j
+                break
+            if (dr == 1 and dn[j]) or (dr == -1 and up[j]):
+                if j + 1 >= n:
+                    break                      # la salida es en la apertura de la vela que aun no existe
+                ex, why, jx = o[j + 1], "cruce contrario", j + 1
+                break
+            j += 1
+        t = dict(dir=dr, signal_bar=d.index[i], entry_bar=d.index[e], entry=entry, stop=stop)
+        if ex is None:
+            t.update(status="abierta", exit_bar=None, R=None, open_R=dr * (cl[-1] - entry) / risk, motivo=None)
+            out.append(t)
+            break
+        t.update(status="cerrada", exit_bar=d.index[jx], R=(dr * (ex - entry) - cost * (entry + ex)) / risk, motivo=why)
+        out.append(t)
+        i = j
+    return out
+
+
 def all_trades(d):
     """{estrategia: [operaciones]} con un formato común (te, tx, entry, stop, status, R, dir, motivo)."""
     res = {}
@@ -109,18 +161,33 @@ def all_trades(d):
     res["Radge"] = [dict(te=t["entry_bar"], tx=t["exit_bar"], entry=t["entry"], stop=t["stop"], status=t["status"],
                          R=t["R"], open_R=t.get("open_R"), dir=1, motivo=t["motivo"], key=t["signal_bar"])
                     for t in radge(d)]
+    if "h1" in d.attrs:
+        res["EMA"] = [dict(te=t["entry_bar"], tx=t["exit_bar"], entry=t["entry"], stop=t["stop"], status=t["status"],
+                           R=t["R"], open_R=t.get("open_R"), dir=t["dir"], motivo=t["motivo"], key=t["signal_bar"])
+                      for t in ema_cross(d.attrs["h1"])]
     return res
+
+
+def ema_start():
+    """Momento en que se activo el cruce EMA (las operaciones anteriores no cuentan en la cuenta virtual)."""
+    try:
+        v = json.load(open(STATE)).get("ema_on")
+        return pd.Timestamp(v) if v else pd.Timestamp.now(tz="UTC")
+    except Exception:  # noqa: BLE001
+        return pd.Timestamp.now(tz="UTC")
 
 
 def trades_for_coordinator(cache=None):
     """Lista (bot, mercado, clave, operacion) para el coordinador y el resumen."""
-    out = []
+    out, e0 = [], ema_start()
     for name, sym, icon in ASSETS:
         d = cache.get(sym) if cache is not None and sym in cache else h4(sym)
         if cache is not None:
             cache[sym] = d
         for strat, trs in all_trades(d).items():
             for t in trs:
+                if strat == "EMA" and pd.Timestamp(t["te"]) < e0:
+                    continue
                 out.append(("Cripto4h " + strat, name, "%s|%s|%s" % (name, strat, pd.Timestamp(t["key"]).strftime("%Y-%m-%d %H")), t))
     return out
 
@@ -131,10 +198,14 @@ def main():
     ap.add_argument("--backtest", action="store_true")
     a = ap.parse_args()
     if a.test:
-        sys.exit(0 if send("🪙 Prueba: el bot Cripto 4h tendencia (Tortuga, 52s y Radge en BTC, ETH y SOL) funciona.") else 1)
+        sys.exit(0 if send("🪙 Prueba: el bot Cripto 4h tendencia (Tortuga, 52s, Radge y cruce EMA 1h en BTC, ETH y SOL) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
     start, sent = pd.Timestamp(st["start"]), set(st["sent"])
+    if "ema_on" not in st and not a.backtest:
+        send("🪙 Nueva estrategia en el bot Cripto 4h: cruce de EMA 80/280 en velas de 1 hora (BTC, ETH y SOL, "
+             "compras y ventas, 5 € por operación). Te aviso de cada operación que entra o se cierra en tu cuenta virtual.")
+        st["ema_on"] = datetime.now(timezone.utc).isoformat()
     if first and not a.backtest:
         send("🪙 Bot Cripto 4h tendencia en marcha (simulado): Tortuga, máximos de 250 velas y Bollinger de Radge en "
              "velas de 4 horas de BTC, ETH y SOL, 5 € por operación. Te aviso de cada operación que entra o se cierra "
@@ -152,7 +223,7 @@ def main():
                 allR += [(strat, t["R"]) for t in trs if t["status"] == "cerrada"]
                 continue
             for t in trs:
-                if pd.Timestamp(t["te"]) < start:
+                if pd.Timestamp(t["te"]) < (pd.Timestamp(st["ema_on"]) if strat == "EMA" and st.get("ema_on") else start):
                     continue
                 kb = "%s|%s|%s" % (name, strat, pd.Timestamp(t["key"]).strftime("%Y-%m-%d %H"))
                 bot = "Cripto 4h " + strat
@@ -166,7 +237,7 @@ def main():
         for s_, g in b.groupby("s"):
             print("%-8s %4d operaciones · acierto %2.0f %% · media %+.2f R" % (s_, len(g), 100 * (g.R > 0).mean(), g.R.mean()))
         return
-    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"]}, open(STATE, "w"))
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "ema_on": st.get("ema_on")}, open(STATE, "w"))
     print("Pasada completada.")
 
 
