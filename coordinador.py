@@ -32,10 +32,14 @@ INF = pd.Timestamp("2262-01-01", tz="UTC")
 DAY = pd.Timedelta(days=1)
 REB_UP, REB_DOWN = 1.5, 0.5
 num, send = rb.num, rb.send
+# bots que solo compran en indices y acciones (dic. 2026)
+LONG_ONLY_BOTS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks",
+                  "Semanal S1", "Semanal S5", "Semanal 52s"}
 # bots cuyas aperturas pueden mandar cerrar otras operaciones (los diarios, que avisan la víspera)
 TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks", "Rebotes RSI2", "Kevin (impulsos)"}
 FILEBOT = {"Rupturas S1": "rupturas", "Rupturas S5": "rupturas", "Soportes": "soportes", "52 semanas": "max52",
-           "Order Blocks": "ob", "Rebotes RSI2": "rebotes"}
+           "Order Blocks": "ob", "Rebotes RSI2": "rebotes",
+           "Semanal S1": "semanal", "Semanal S5": "semanal", "Semanal 52s": "semanal"}
 
 
 def ts(x):
@@ -64,6 +68,8 @@ def build(start=None, cache=None, errors=None):
     opens = {}
 
     def add(bot, mkt, kb, dirn, te, tx, entry, stop, status, R, open_R, base_eur, signal):
+        if bot in LONG_ONLY_BOTS and not rb.allowed(mkt, dirn):   # solo compras en indices y acciones
+            return
         T.append(dict(bot=bot, mercado=mkt, kb=kb, dir=int(dirn), te=ts(te), tx=ts(tx) if tx is not None else INF,
                       entry=entry, stop=stop, status=status, R=R, open_R=open_R, base=base_eur, senal=ts(signal)))
 
@@ -190,6 +196,21 @@ def build(start=None, cache=None, errors=None):
                 errors.append("Turtle %s: %s" % (mkt, str(e)[:40]))
     except Exception:  # noqa: BLE001
         pass
+    try:   # bot semanal: puede cerrarse por la regla C (no la dispara) y cuenta como tendencia para los rebotes
+        import semanal_bot as sw
+        for mkt, sym, cost, ca, icon in rb.MARKETS:
+            try:
+                for lab, kb, t in sw.trades_for_coordinator(mkt, get(sym, ca), cost):
+                    if t["status"] == "señal":
+                        add(lab, mkt, kb, t["dir"], day(t["signal_bar"]) + 3 * DAY, None, None, None, "señal", None, None,
+                            0.0, t["signal_bar"])
+                    else:
+                        add(lab, mkt, kb, t["dir"], day(t["entry_bar"]) - 4 * DAY, t["exit_bar"] and day(t["exit_bar"]),
+                            t["entry"], t["stop"], t["status"], t["R"], t.get("open_R"), sw.RISK, t["signal_bar"])
+            except Exception as e:  # noqa: BLE001
+                errors.append("Semanal %s: %s" % (mkt, str(e)[:40]))
+    except Exception as e:  # noqa: BLE001
+        errors.append("semanal_bot no está en el repo (%s)" % str(e)[:40])
     for a_, sym in (("ETH", "ETH-USD"),):
         if a_ not in opens:
             try:

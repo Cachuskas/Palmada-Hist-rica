@@ -59,6 +59,25 @@ MARKETS = [  # nombre, simbolo Yahoo, coste por lado, cierre de la vela diaria r
     ("DAX", "^GDAXI", 0.00008, pd.Timedelta(hours=8, minutes=35), "🇩🇪"),         # 9:00-17:30 Fráncfort
 ]
 CRYPTO = ("BTC", "SOL", "XRP", "BNB")
+# Solo compras en indices y acciones (dic. 2026): en 1995-hoy las ventas de los bots diarios en estos mercados
+# perdian de media (-0,10 R) y quitarlas subio el ratio ganancia/caida de la cartera de 1,37 a 1,83
+# (mejora en 1995-2010 y en 2011-hoy). En metales y cripto se siguen haciendo ventas.
+LONG_ONLY = {"NASDAQ 100", "S&P 500", "RUSSELL 2000", "DOW JONES", "APPLE", "AMAZON", "NVIDIA",
+             "NIKKEI 225", "IBEX 35", "DAX", "MICROSOFT", "TESLA"}
+
+
+def allowed(mkt, dirn):
+    """False para ventas en indices y acciones."""
+    return not (int(dirn) == -1 and mkt in LONG_ONLY)
+
+
+def long_only(mkt, res):
+    """Quita de la salida de run() las ventas en indices y acciones."""
+    out = {}
+    for strat, (trades, pending, rr, am) in res.items():
+        out[strat] = ([t for t in trades if allowed(mkt, t["dir"])],
+                      pending if (not pending or allowed(mkt, pending["dir"])) else None, rr, am)
+    return out
 STOCKS = ("APPLE", "AMAZON", "NVIDIA")
 STRATS = [s for s in pb.STRATS if s[0][:2] in ("S1", "S5")]
 
@@ -352,6 +371,7 @@ def main():
         try:
             raw = from_csv(a.csv[k]) if a.csv else fetch(sym, close_after)
             d, res, cf = run(raw, cost)
+            res = long_only(mkt, res)
             xf = ema_cross_recent(d)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))

@@ -196,7 +196,7 @@ def main():
             continue
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
-            ss = setups(d, cost)
+            ss = [s for s in setups(d, cost) if rb.allowed(mkt, s["dir"])]   # solo compras en indices y acciones
             xf = rb.ema_cross_recent(d)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))

@@ -136,6 +136,8 @@ def main():
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
             trades, pending = engine(d, cost)
+            trades = [t for t in trades if rb.allowed(mkt, t["dir"])]   # solo compras en indices y acciones
+            pending = pending if (not pending or rb.allowed(mkt, pending["dir"])) else None
             xf = rb.ema_cross_recent(d)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))
