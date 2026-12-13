@@ -43,7 +43,6 @@ send = rb.send
 
 
 EMA_FAST, EMA_SLOW = 80, 280
-H1 = {}                       # velas de 1h por simbolo (para el cruce EMA), las rellena h4()
 
 
 def h4(symbol, days=DAYS):
@@ -59,7 +58,7 @@ def h4(symbol, days=DAYS):
     d = x.resample("4h").agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum",
                               "timestamp": "count"}).dropna()
     d = d[d.timestamp == 4].drop(columns="timestamp")        # solo bloques de 4 velas de 1h ya cerradas
-    H1[symbol] = d1
+    d.attrs["h1"] = d1
     return d
 
 
@@ -145,7 +144,7 @@ def ema_cross(d, cost=COST):
     return out
 
 
-def all_trades(d, d1=None):
+def all_trades(d):
     """{estrategia: [operaciones]} con un formato común (te, tx, entry, stop, status, R, dir, motivo)."""
     res = {}
     res["Tortuga"] = [dict(te=t["start"], tx=t["exit_bar"], entry=t["units"][0][1], stop=t["stop"], status=t["status"],
@@ -162,10 +161,10 @@ def all_trades(d, d1=None):
     res["Radge"] = [dict(te=t["entry_bar"], tx=t["exit_bar"], entry=t["entry"], stop=t["stop"], status=t["status"],
                          R=t["R"], open_R=t.get("open_R"), dir=1, motivo=t["motivo"], key=t["signal_bar"])
                     for t in radge(d)]
-    if d1 is not None and len(d1):
+    if "h1" in d.attrs:
         res["EMA"] = [dict(te=t["entry_bar"], tx=t["exit_bar"], entry=t["entry"], stop=t["stop"], status=t["status"],
                            R=t["R"], open_R=t.get("open_R"), dir=t["dir"], motivo=t["motivo"], key=t["signal_bar"])
-                      for t in ema_cross(d1)]
+                      for t in ema_cross(d.attrs["h1"])]
     return res
 
 
@@ -185,9 +184,7 @@ def trades_for_coordinator(cache=None):
         d = cache.get(sym) if cache is not None and sym in cache else h4(sym)
         if cache is not None:
             cache[sym] = d
-        if sym not in H1:
-            h4(sym)
-        for strat, trs in all_trades(d, H1.get(sym)).items():
+        for strat, trs in all_trades(d).items():
             for t in trs:
                 if strat == "EMA" and pd.Timestamp(t["te"]) < e0:
                     continue
@@ -217,7 +214,7 @@ def main():
     for name, sym, icon in ASSETS:
         try:
             d = h4(sym, days=3000 if a.backtest else DAYS)
-            res = all_trades(d, H1.get(sym))
+            res = all_trades(d)
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (name, str(e)[:100]))
             continue
