@@ -3,10 +3,13 @@ CRIPTO 4H TENDENCIA (simulado) -> Telegram. Tres estrategias de tendencia en vel
   - Tortuga 4h: rotura de 55 velas con orden stop, hasta 4 unidades, stop a 2 N, salida en la rotura contraria de 20.
   - 52s 4h: cierre por encima del maximo (o por debajo del minimo) de las ultimas 250 velas; stop dinamico a 5 ATR.
   - Radge 4h: cierre por encima de la media de 100 velas + 3 desviaciones (solo compras); stop 2 ATR, dinamico a 3 ATR.
-  - EMA 1h (cruce de Alex Ruiz) en velas de 1 HORA: compra cuando la EMA 80 cruza por encima de la EMA 280 y vende
-    (corto) cuando cruza por debajo. Stop en la EMA 80 de la vela de la señal; se cierra en el cruce contrario.
-    Backtest 2018-hoy: 88 operaciones/año, +0,71 R por operacion, unos 311 €/año a 5 €, ningun año en negativo
-    (aunque mas flojo desde 2022: +0,25 R). Coincide a veces con las otras tres: se deja igualmente.
+  - EMA 1h en velas de 1 HORA (2.a ronda, dic. 2026): compra cuando la EMA 100 cruza por encima de la EMA 400;
+    SOLO COMPRAS. Stop en la EMA 100 de la vela de la señal; se cierra en el cruce contrario.
+    Backtest (BTC, ETH, SOL, comisiones 0,11 % por lado): ~32 operaciones/año, +3,49 R (2018-2021) y +4,35 R
+    (2022-hoy) por operacion, unos 460 / 810 €/año a 5 €, peor caida -91 / -162 €. Antes (80/280, compras y
+    ventas): +1,17 / +0,42 R, 434 / 207 €/año, caida -151 / -234. Entrar al azar con la misma salida da
+    +3,43 / -0,51 R: desde 2022 el cruce aporta claramente. En la cuenta apenas cambia (6,26 / 11,56 frente a
+    6,42 / 11,62), porque la cripto pesa poco en el total.
 Entrada en la siguiente vela. 5 € por operacion (Tortuga: 1,25 € por unidad). Datos de Binance (spot), como el bot
 de criptos 4h que ya tienes.
 
@@ -42,7 +45,8 @@ RADGE_N, RADGE_K, RADGE_STOP, RADGE_TRAIL, RADGE_MAX = 100, 3.0, 2.0, 3.0, 120
 send = rb.send
 
 
-EMA_FAST, EMA_SLOW = 80, 280
+EMA_FAST, EMA_SLOW = 100, 400     # dic. 2026, 2.a ronda: antes 80/280 con compras y ventas
+EMA_LONG_ONLY = True
 H1 = {}                       # velas de 1h por simbolo (para el cruce EMA), las rellena h4()
 
 
@@ -103,7 +107,7 @@ def radge(d, cost=COST):
 
 
 def ema_cross(d, cost=COST):
-    """Cruce EMA 80/280 en velas de 1h, largos y cortos. Stop en la EMA 80 de la vela de la señal (minimo 0,2 veces
+    """Cruce EMA 100/400 en velas de 1h, solo compras (EMA_LONG_ONLY). Stop en la EMA rapida de la vela de la señal (minimo 0,2 veces
     el movimiento medio por vela); salida en la apertura siguiente al cruce contrario, que abre la operacion opuesta."""
     c = d.close
     f, s_ = c.ewm(span=EMA_FAST, adjust=False).mean(), c.ewm(span=EMA_SLOW, adjust=False).mean()
@@ -112,7 +116,7 @@ def ema_cross(d, cost=COST):
     o, h, l, cl, F = d.open.values, d.high.values, d.low.values, c.values, f.values
     out, i, n = [], EMA_SLOW + 20, len(d)
     while i < n - 1:
-        if not (up[i] or dn[i]):
+        if not (up[i] or (dn[i] and not EMA_LONG_ONLY)):
             i += 1
             continue
         dr = 1 if up[i] else -1
@@ -206,8 +210,8 @@ def main():
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
     start, sent = pd.Timestamp(st["start"]), set(st["sent"])
     if "ema_on" not in st and not a.backtest:
-        send("🪙 Nueva estrategia en el bot Cripto 4h: cruce de EMA 80/280 en velas de 1 hora (BTC, ETH y SOL, "
-             "compras y ventas, 5 € por operación). Te aviso de cada operación que entra o se cierra en tu cuenta virtual.")
+        send("🪙 Nueva estrategia en el bot Cripto 4h: cruce de EMA 100/400 en velas de 1 hora (BTC, ETH y SOL, "
+             "solo compras, 5 € por operación). Te aviso de cada operación que entra o se cierra en tu cuenta virtual.")
         st["ema_on"] = datetime.now(timezone.utc).isoformat()
     if first and not a.backtest:
         send("🪙 Bot Cripto 4h tendencia en marcha (simulado): Tortuga, máximos de 250 velas y Bollinger de Radge en "
