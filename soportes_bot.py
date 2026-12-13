@@ -2,21 +2,23 @@
 Bot SIMULADO de ROTURA DE SOPORTES Y RESISTENCIAS en velas DIARIAS -> Telegram.
 
 Mismos 14 mercados que el bot de rupturas (usa sus listas, descargas y mensajes de rupturas_bot.py).
-Regla (version "ROTURA Y RETESTEO", dic. 2026):
+Regla (version "ROTURA Y RETESTEO", 3.a ronda dic. 2026):
   Nivel = zona con al menos 2 giros (maximos/minimos de swing de 3 velas a cada lado, ya confirmados)
-  a menos de 1 ATR entre si. Resistencia = nivel mas cercano por encima; soporte = por debajo.
-  1) Rotura: la vela cierra por encima de la resistencia (la anterior cerraba por debajo) y sobre su EMA 200
-     (venta: al reves, bajo el soporte y bajo la EMA 200).
+  a menos de 1 ATR entre si. Resistencia = nivel mas cercano por encima.
+  1) Rotura: la vela cierra por encima de la resistencia (la anterior cerraba por debajo) y sobre su EMA 200.
   2) Retesteo: en los 20 dias siguientes el precio vuelve a tocar el nivel roto (a menos de 0,1 ATR) y cierra
-     a favor (por encima en compras). Si antes cierra 0,5 ATR al otro lado, se descarta.
-  Entrada en la apertura siguiente al retesteo. SL inicial: 0,25 ATR al otro lado del nivel.
-  Sin TP: stop dinamico a 4 ATR del mejor cierre (solo se mueve a favor), maximo 120 velas.
-  Backtest 1995-hoy (17 mercados): de +0,51 R a +1,37 R por operacion, unos 680 €/año sola (antes ~320),
-  positiva en 17 de 17 mercados; en la cuenta, ratio de 4,5 / 4,7 a 5,6 / 6,8 (1995-2010 / 2011-hoy).
+     por encima. Si antes cierra 0,5 ATR por debajo, se descarta. Se vigilan todas las roturas recientes a la vez
+     y entra la primera que se retestea (simulacion dia a dia, igual que en vivo).
+  Entrada en la apertura siguiente al retesteo. SL inicial: 0,1 ATR por debajo del nivel. SOLO COMPRAS.
+  Sin TP: stop dinamico a 8 ATR del mejor cierre (solo se mueve a favor), maximo 250 velas.
 
-Resultados (14 mercados, 2020-hoy): ~200 operaciones/ano, acierto ~25 %, positiva en 35 de 37 mercados
-en el historico. Solo el 11 % de sus senales coincide con el bot de rupturas y su correlacion mensual es 0,29:
-juntos, mas ganancia por unidad de riesgo (1,36 -> 1,61) y menos meses en negativo (46 % -> 32 %).
+  3.a ronda (dic. 2026): el motor anterior elegia la rotura mas antigua que acababa retesteandose, lo que en vivo
+  no se puede saber (un 19 % de sus avisos desaparecian luego del historial) y ademas sus ventas no permitidas
+  bloqueaban compras. Con el motor nuevo, backtest 1995-hoy (17 mercados): +2,77 / +3,56 R por operacion
+  (1995-2010 / 2011-hoy), ~67 operaciones/año, ~1.090 €/año a 5 €; los ajustes antiguos, simulados igual,
+  daban +1,12 / +0,89 R y ~550 €/año. En la cuenta: ratio 6,79 / 9,89 -> 5,44 / 10,62 (mas euros, algo mas de
+  caida antes de 2011). Ojo: entrar al azar en tendencia con la misma salida da parecido; casi todo el
+  beneficio viene de dejar correr las operaciones.
 Riesgo: 5 € por operacion (0,5 % de 1000 €).
 
 Uso:
@@ -37,8 +39,8 @@ import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
-KP, LOOKBACK_PIV, TOL, TRAIL_ATR, MAX_BARS = 3, 80, 1.0, 4.0, 120
-RETEST_WIN, PROX, STOP_ATR = 20, 0.1, 0.25
+KP, LOOKBACK_PIV, TOL, TRAIL_ATR, MAX_BARS = 3, 80, 1.0, 8.0, 250
+RETEST_WIN, PROX, STOP_ATR = 20, 0.1, 0.1
 STATE, TRADES = "soportes_state.json", "soportes_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
 
@@ -74,66 +76,63 @@ def levels(d):
 
 
 def engine(d, cost):
-    """Devuelve (operaciones, senal_pendiente). La senal es la vela del RETESTEO."""
+    """Simulacion DIA A DIA (como en vivo). Devuelve (operaciones, senal_pendiente); la senal es la vela del RETESTEO.
+    Se vigilan a la vez todas las roturas recientes; entra la primera que se retestea. Una operacion a la vez.
+    Solo compras (dic. 2026)."""
     o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
     sup, res, a = levels(d)
     ema = d.close.ewm(span=200, adjust=False).mean().values
-    idx, n, out, i = d.index, len(d), [], 210
-    while i < n:
-        R_, S_ = res[i - 1], sup[i - 1]
-        sg = 0
+    idx, n, out, pend, pos = d.index, len(d), [], [], None
+    for i in range(210, n):
+        if pos is not None:
+            s = pos
+            if l[i] <= s["cur_stop"]:
+                px = min(o[i], s["cur_stop"]) if i > s["_e"] else s["cur_stop"]   # si abre con hueco, sale a la apertura
+                why = "stop dinámico" if s["cur_stop"] > s["stop"] + 1e-12 else "stop inicial"
+                s.update(status="cerrada", exit_bar=idx[i], R=(px - s["entry"]) / s["risk"] - 2 * cost * s["entry"] / s["risk"],
+                         motivo=why, open_R=None)
+                pos = None
+                continue
+            s["_best"] = max(s["_best"], c[i])
+            s["cur_stop"] = max(s["cur_stop"], s["_best"] - TRAIL_ATR * a[i])
+            s["open_R"] = (c[i] - s["entry"]) / s["risk"]
+            if i - s["_e"] + 1 >= MAX_BARS:
+                s.update(status="cerrada", exit_bar=idx[i], R=(c[i] - s["entry"]) / s["risk"] - 2 * cost * s["entry"] / s["risk"],
+                         motivo="tiempo máximo (%d velas)" % MAX_BARS, open_R=None)
+                pos = None
+            continue
+        # 1) roturas que esperan su retesteo
+        sig, keep = None, []
+        for lvl, i0 in pend:
+            if i - i0 > RETEST_WIN:
+                continue
+            if sig is None and l[i] <= lvl + PROX * a[i] and c[i] > lvl:
+                sig = lvl
+                continue
+            if c[i] < lvl - 0.5 * a[i]:
+                continue
+            keep.append((lvl, i0))
+        pend = keep
+        # 2) rotura nueva de una resistencia (con el cierre sobre la EMA 200)
+        R_ = res[i - 1]
         if not np.isnan(R_) and c[i] > R_ and c[i - 1] <= R_ and c[i] > ema[i]:
-            sg, lvl = 1, R_
-        elif not np.isnan(S_) and c[i] < S_ and c[i - 1] >= S_ and c[i] < ema[i]:
-            sg, lvl = -1, S_
-        if not sg:
-            i += 1
+            pend.append((R_, i))
+        if sig is None:
             continue
-        k0 = None
-        for k in range(i + 1, min(i + 1 + RETEST_WIN, n)):
-            touch = (l[k] <= lvl + PROX * a[k]) if sg == 1 else (h[k] >= lvl - PROX * a[k])
-            if touch and ((c[k] > lvl) if sg == 1 else (c[k] < lvl)):
-                k0 = k
-                break
-            if (c[k] < lvl - 0.5 * a[k]) if sg == 1 else (c[k] > lvl + 0.5 * a[k]):
-                break
-        if k0 is None:
-            i += 1
-            continue
-        if k0 == n - 1:     # retesteo en la ultima vela cerrada: entrada en la proxima apertura
-            stop_ref = lvl - sg * STOP_ATR * a[k0]
-            if (c[k0] - stop_ref) * sg <= 0.2 * a[k0]:
-                stop_ref = c[k0] - sg * 0.3 * a[k0]
-            return out, dict(dir=sg, level=lvl, stop_ref=stop_ref, ref_price=c[k0], signal_bar=idx[k0], atr=a[k0])
-        e = k0 + 1
+        stop = sig - STOP_ATR * a[i]
+        if i == n - 1:      # retesteo en la ultima vela cerrada: entrada en la proxima apertura
+            if c[i] - stop <= 0.2 * a[i]:
+                stop = c[i] - 0.3 * a[i]
+            return out, dict(dir=1, level=sig, stop_ref=stop, ref_price=c[i], signal_bar=idx[i], atr=a[i])
+        e = i + 1
         entry = o[e]
-        stop = lvl - sg * STOP_ATR * a[k0]
-        if (entry - stop) * sg <= 0.2 * a[k0]:
-            stop = entry - sg * 0.3 * a[k0]
-        risk, init = abs(entry - stop), stop
-        best, x, Rr, why = entry, None, None, None
-        for t in range(e, min(e + MAX_BARS, n)):
-            if (l[t] <= stop) if sg == 1 else (h[t] >= stop):
-                px = (min(o[t], stop) if sg == 1 else max(o[t], stop)) if t > e else stop   # si abre con hueco, sale a la apertura
-                Rr, x = (px - entry) * sg / risk, t
-                why = "stop dinámico" if (stop - init) * sg > 1e-9 else "stop inicial"
-                break
-            best = max(best, c[t]) if sg == 1 else min(best, c[t])
-            new = best - sg * TRAIL_ATR * a[t]
-            stop = max(stop, new) if sg == 1 else min(stop, new)
-        t_ = dict(signal_bar=idx[k0], entry_bar=idx[e], dir=sg, level=lvl, entry=entry, stop=init, cur_stop=stop,
-                  risk=risk, atr=a[k0], status="abierta", exit_bar=None, R=None, motivo=None,
-                  open_R=(c[-1] - entry) * sg / risk)
-        if Rr is None and e + MAX_BARS <= n:
-            x = e + MAX_BARS - 1
-            Rr, why = (c[x] - entry) * sg / risk, "tiempo máximo (%d velas)" % MAX_BARS
-        if Rr is not None:
-            t_.update(status="cerrada", exit_bar=idx[x], R=Rr - 2 * cost * entry / risk, motivo=why)
-            out.append(t_)
-            i = x + 1
-            continue
-        out.append(t_)
-        return out, None
+        if entry - stop <= 0.2 * a[i]:
+            stop = entry - 0.3 * a[i]
+        pend = []
+        pos = dict(signal_bar=idx[i], entry_bar=idx[e], dir=1, level=sig, entry=entry, stop=stop, cur_stop=stop,
+                   risk=entry - stop, atr=a[i], status="abierta", exit_bar=None, R=None, motivo=None, open_R=None,
+                   _e=e, _best=entry)
+        out.append(pos)
     return out, None
 
 
@@ -149,7 +148,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
         "Señal: %s a mercado en la próxima apertura" % lado,
         "Rompió la %s en %s y ahora ha vuelto a tocarla y ha cerrado %s (retesteo)." % (
             "resistencia" if p["dir"] == 1 else "zona de soporte", num(p["level"]), "por encima" if p["dir"] == 1 else "por debajo"),
-        "SL inicial ≈ %s (0,25 ATR al otro lado del nivel; a %s del cierre %s)" % (
+        "SL inicial ≈ %s (0,1 ATR por debajo del nivel; a %s del cierre %s)" % (
             num(p["stop_ref"]), num(dist), num(p["ref_price"])),
         "Sin TP: stop dinámico a %s (%s ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
             num(TRAIL_ATR * p["atr"]), num(TRAIL_ATR, 0), num(TRAIL_ATR * p["atr"], 0)),

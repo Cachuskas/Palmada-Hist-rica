@@ -102,12 +102,12 @@ def engine(d, cost, kind="Pullback"):
             continue
         stop = ext[t] - BUF * a[t]
         if t == n - 1:          # señal en la ultima vela cerrada: entrada en la proxima apertura
-            if c[t] - stop >= 0.2 * a[t]:
-                return out, dict(dir=1, level=lvl[t], stop_ref=stop, ref_price=c[t], signal_bar=idx[t], atr=a[t], kind=kind)
-            break
+            if c[t] - stop < 0.2 * a[t]:
+                stop = c[t] - 0.3 * a[t]
+            return out, dict(dir=1, level=lvl[t], stop_ref=stop, ref_price=c[t], signal_bar=idx[t], atr=a[t], kind=kind)
         entry = o[t + 1]
-        if entry - stop < 0.2 * a[t]:
-            continue
+        if entry - stop < 0.2 * a[t]:       # abre casi en el stop (o por debajo): se entra igual con un stop de 0,3 ATR
+            stop = entry - 0.3 * a[t]
         pos = dict(signal_bar=idx[t], entry_bar=idx[t + 1], dir=1, level=lvl[t], entry=entry, stop=stop, cur_stop=stop,
                    risk=entry - stop, atr=a[t], status="abierta", exit_bar=None, R=None, motivo=None, open_R=None,
                    kind=kind, _e=t + 1, _best=entry)
