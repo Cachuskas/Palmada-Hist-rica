@@ -172,7 +172,7 @@ def build(start=None, cache=None, errors=None):
             if not mod or mkt in getattr(mod, "SKIP", set()):
                 continue
             try:
-                trades, pend = mod.engine(raw, cost)
+                trades, pend = mod.engine(raw, cost, daily=True) if modname == "max52_bot" else mod.engine(raw, cost)
                 for t in trades:
                     add(lab, mkt, "%s|%s" % (mkt, t["signal_bar"].strftime("%Y-%m-%d")), t["dir"], day(t["entry_bar"]),
                         t["exit_bar"] and day(t["exit_bar"]), t["entry"], t["stop"], t["status"], t["R"], t.get("open_R"),

@@ -221,7 +221,7 @@ def from_csv(path):
 TRAIL_ATR, MAX_BARS = 3.0, 120
 
 
-def trail_engine(d, up, down, sg, am, warm, cost):
+def trail_engine(d, up, down, sg, am, warm, cost, long_only=False):
     """Entrada en la apertura siguiente a la senal. SL inicial = am ATR. Sin TP: el SL persigue al precio a 3 ATR
     del cierre mas favorable (solo se mueve a favor). Maximo 120 velas. Una operacion a la vez.
     Devuelve (operaciones, senal_pendiente)."""
@@ -230,7 +230,7 @@ def trail_engine(d, up, down, sg, am, warm, cost):
     s, lo_ok, sh_ok = sg.values, up.values, down.values
     idx, n, out, i = d.index, len(d), [], warm
     while i < n:
-        dirn = 1 if (s[i] == 1 and lo_ok[i]) else (-1 if (s[i] == -1 and sh_ok[i]) else 0)
+        dirn = 1 if (s[i] == 1 and lo_ok[i]) else (-1 if (s[i] == -1 and sh_ok[i] and not long_only) else 0)
         if not dirn or np.isnan(a[i]):
             i += 1
             continue

@@ -6,7 +6,8 @@ Pasa el sabado por la manana (y el domingo de reserva, sin repetir avisos), con 
   - Semanal S5: tu S5 diario en velas semanales, a favor de la tendencia (EMA 40 semanas).
   - Semanal 52s: cierre semanal por encima del maximo (o por debajo del minimo) de las ultimas 52 semanas.
 Entrada en la proxima apertura (lunes; la cripto ya esta abierta). Sin TP: stop dinamico semanal
-(3 ATR semanales en S1/S5, 5 ATR en 52s). Solo compras en indices y acciones; en metales y cripto tambien ventas.
+(3 ATR semanales en S1/S5, 5 ATR en 52s). SOLO COMPRAS en todos los mercados (dic. 2026: antes tambien vendia en
+metales y cripto; sin ventas la cuenta mejora en 1995-2010 y en 2011-hoy, ratio de 4,90 / 4,69 a 5,26 / 5,00).
 5 € de riesgo por operacion.
 
 Backtest 1995-hoy (17 mercados, con costes): Semanal 52s +2,47 R por operacion (+2,68 en 1995-2010, +2,34 en
@@ -35,6 +36,7 @@ import semaforo as sm  # semáforo 0-4 (solo informativo)
 STATE, TRADES = "semanal_state.json", "semanal_trades.csv"
 RISK = 5.0
 EMA_W, WARM, LOOK_W = 40, 60, 52
+LONG_ONLY_ALL = True
 num, send = rb.num, rb.send
 NAMES = {"S1": "ruptura ATR (tu S1) en semanal", "S5": "tu S5 en semanal", "52s": "máximo/mínimo de 52 semanas"}
 
@@ -55,12 +57,12 @@ def run(mkt, d, cost):
     up, dn = w.close > e, w.close < e
     out = {}
     for name, keys, rr, am, _ in rb.STRATS:
-        tr, pend = rb.trail_engine(w, up, dn, pb.signal(w, keys), am, WARM, cost)
+        tr, pend = rb.trail_engine(w, up, dn, pb.signal(w, keys), am, WARM, cost, LONG_ONLY_ALL)
         out[name[:2]] = (tr, pend, rb.TRAIL_ATR, am)
     old = mb.LOOK
     try:
         mb.LOOK = LOOK_W
-        tr, pend = mb.engine(w, cost)
+        tr, pend = mb.engine(w, cost, long_only=LONG_ONLY_ALL)
     finally:
         mb.LOOK = old
     out["52s"] = (tr, pend, mb.TRAIL_ATR, mb.SL_ATR)

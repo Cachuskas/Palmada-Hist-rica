@@ -5,8 +5,11 @@ Mismos mercados que el bot de rupturas menos el Russell (usa listas, descargas y
 Regla:
   COMPRA: la vela cierra por encima del cierre mas alto de las 250 velas anteriores (~52 semanas).
   VENTA:  la vela cierra por debajo del cierre mas bajo de las 250 velas anteriores.
-  Entrada en la apertura siguiente. SL inicial: 2 ATR.
-  Sin TP: stop dinamico a 5 ATR del mejor cierre (solo se mueve a favor), maximo 250 velas.
+  Entrada en la apertura siguiente. SL inicial: 1,5 ATR. SOLO COMPRAS (dic. 2026, 2.a ronda).
+  Sin TP: stop dinamico a 6 ATR del mejor cierre (solo se mueve a favor), maximo 250 velas.
+  (dic. 2026, 2.a ronda: antes 2 ATR / 5 ATR / compras y ventas. Backtest 1995-hoy: de +1,12 R a +2,03 R por
+  operacion (+1,89 / +2,12), sola de 88/155 a 142/250 €/año; en la cuenta, ratio de 4,90 / 5,14 a 5,53 / 6,35.
+  Estable con stop 1,25-1,75 ATR. Los bots semanal, mensual y cripto 4h usan este motor con sus propios ajustes.)
   (dic. 2026: antes 3 ATR / 120 velas. Elegido solo con 1995-2010; en 2011-hoy el ratio ganancia/caida del bot
   paso de 0,95 a 1,62 y la cartera de 1,45 a 1,53. Menos operaciones y mas largas; acierta algo menos.)
 
@@ -33,7 +36,8 @@ import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
-LOOK, SL_ATR, TRAIL_ATR, MAX_BARS = 250, 2.0, 5.0, 250
+LOOK, SL_ATR, TRAIL_ATR, MAX_BARS = 250, 2.0, 5.0, 250   # los usan el semanal, el mensual y el cripto 4h
+D_SL_ATR, D_TRAIL_ATR, D_LONG_ONLY = 1.5, 6.0, True        # version DIARIA (este bot)
 SKIP = {"RUSSELL 2000", "DAX"}      # en estos dos no ha funcionado en el backtest
 STATE, TRADES = "max52_state.json", "max52_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
@@ -45,34 +49,37 @@ def atr(d, n=14):
     return tr.ewm(alpha=1 / n, adjust=False).mean().values
 
 
-def engine(d, cost):
-    """Devuelve (operaciones, senal_pendiente)."""
+def engine(d, cost, daily=False, long_only=None):
+    """Devuelve (operaciones, senal_pendiente). daily=True: ajustes de la version diaria (D_*)."""
+    SL_ATR_, TRAIL_ATR_ = (D_SL_ATR, D_TRAIL_ATR) if daily else (SL_ATR, TRAIL_ATR)
+    long_only = (daily and D_LONG_ONLY) if long_only is None else long_only
     o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
     a = atr(d)
     hh = d.close.rolling(LOOK).max().shift(1).values
     ll = d.close.rolling(LOOK).min().shift(1).values
     idx, n, out, i = d.index, len(d), [], LOOK + 1
     while i < n:
-        sg = 1 if c[i] > hh[i] else (-1 if c[i] < ll[i] else 0)
+        sg = 1 if c[i] > hh[i] else (-1 if c[i] < ll[i] and not long_only else 0)
         lvl = hh[i] if sg == 1 else ll[i]
         if not sg or np.isnan(a[i]):
             i += 1
             continue
         if i == n - 1:      # senal en la ultima vela cerrada: entrada en la proxima apertura
-            return out, dict(dir=sg, level=lvl, stop_ref=c[i] - sg * SL_ATR * a[i], ref_price=c[i],
+            return out, dict(dir=sg, level=lvl, stop_ref=c[i] - sg * SL_ATR_ * a[i], ref_price=c[i],
                              signal_bar=idx[i], atr=a[i])
         e = i + 1
         entry = o[e]
-        stop = entry - sg * SL_ATR * a[i]
+        stop = entry - sg * SL_ATR_ * a[i]
         risk, init = abs(entry - stop), stop
         best, x, Rr, why = entry, None, None, None
         for t in range(e, min(e + MAX_BARS, n)):
             if (l[t] <= stop) if sg == 1 else (h[t] >= stop):
-                Rr, x = (stop - entry) * sg / risk, t
+                px = ((min(o[t], stop) if sg == 1 else max(o[t], stop)) if t > e else stop) if daily else stop
+                Rr, x = (px - entry) * sg / risk, t
                 why = "stop dinámico" if (stop - init) * sg > 1e-9 else "stop inicial"
                 break
             best = max(best, c[t]) if sg == 1 else min(best, c[t])
-            new = best - sg * TRAIL_ATR * a[t]
+            new = best - sg * TRAIL_ATR_ * a[t]
             stop = max(stop, new) if sg == 1 else min(stop, new)
         t_ = dict(signal_bar=idx[i], entry_bar=idx[e], dir=sg, level=lvl, entry=entry, stop=init, cur_stop=stop,
                   risk=risk, atr=a[i], status="abierta", exit_bar=None, R=None, motivo=None,
@@ -102,10 +109,10 @@ def msg_signal(mkt, icon, p, mult=1.0):
         "Señal: %s a mercado en la próxima apertura" % lado,
         "Ha cerrado %s del %s de 52 semanas (%s)." % ("por encima" if p["dir"] == 1 else "por debajo",
                                                     "máximo" if p["dir"] == 1 else "mínimo", num(p["level"])),
-        "SL inicial ≈ %s (2 ATR; a %s del cierre %s)" % (
-            num(p["stop_ref"]), num(dist), num(p["ref_price"])),
+        "SL inicial ≈ %s (%g ATR; a %s del cierre %s)" % (
+            num(p["stop_ref"]), D_SL_ATR, num(dist), num(p["ref_price"])),
         "Sin TP: stop dinámico a %s (%g ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
-            num(TRAIL_ATR * p["atr"]), TRAIL_ATR, num(TRAIL_ATR * p["atr"], 0)),
+            num(D_TRAIL_ATR * p["atr"]), D_TRAIL_ATR, num(D_TRAIL_ATR * p["atr"], 0)),
         size_line(mkt, dist, p["ref_price"], risk),
         "",
         "Por qué: el precio marca su extremo de todo el año; las tendencias así suelen seguir. Acierta ~4 de "
@@ -144,7 +151,7 @@ def main():
             continue
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
-            trades, pending = engine(d, cost)
+            trades, pending = engine(d, cost, daily=True)
             trades = [t for t in trades if rb.allowed(mkt, t["dir"])]   # solo compras en indices y acciones
             pending = pending if (not pending or rb.allowed(mkt, pending["dir"])) else None
             xf = rb.ema_cross_recent(d)

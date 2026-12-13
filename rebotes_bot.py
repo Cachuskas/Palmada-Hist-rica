@@ -2,13 +2,15 @@
 Bot SIMULADO de REBOTES con RSI(2) en velas DIARIAS (reversion a la media, solo compras) -> Telegram.
 
 Regla (solo largos):
-  COMPRA: la vela cierra por encima de su EMA 200 (tendencia alcista) y el RSI de 2 periodos queda por debajo de 10
+  COMPRA: la vela cierra por encima de su EMA 200 (tendencia alcista) y el RSI de 2 periodos queda por debajo de 15
           (2-3 dias de caida fuerte). Entrada en la apertura siguiente.
   FILTRO: solo si el S&P 500 cerraba el dia anterior por encima de su EMA 50 (no comprar caidas cuando todo el
           mercado esta bajando: en las grandes caidas reduce las perdidas del bot a la mitad).
   SALIDA: cuando una vela cierra por encima de su media de 5 dias -> se cierra en la apertura siguiente.
           Como mucho 10 velas. Stop de seguridad a 2,5 ATR de la entrada (salta pocas veces).
 
+(dic. 2026: antes RSI < 10. Con < 12-15 la cuenta mejora en 1995-2010 y en 2011-hoy (ratio de 5,15 / 5,57 a
+5,50 / 5,84), ~50 % mas operaciones y algo menos de R por operacion: sola, de 82/119 a 101/168 €/año.)
 Backtest (11 mercados, con costes y filtro): ~65 operaciones/ano, acierta ~7 de cada 10, +0,11 R de media.
 Casi no se parece a los bots de tendencia (correlacion mensual +0,07): con 15 € por operacion, la cartera
 completa gana mas y su peor caida baja (de -846 € a -708 € en el backtest).
@@ -32,7 +34,7 @@ import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 15.0
-STOP_ATR, MAX_BARS, RSI_MAX = 2.5, 10, 10
+STOP_ATR, MAX_BARS, RSI_MAX = 2.5, 10, 15   # dic. 2026: RSI(2) < 15 (antes 10)
 STATE, TRADES = "rebotes_state.json", "rebotes_trades.csv"
 US = pd.Timedelta(hours=6, minutes=35)
 EU = pd.Timedelta(hours=8, minutes=35)

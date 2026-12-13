@@ -32,6 +32,7 @@ import max52_bot as mb
 import paper_bot as pb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
+LONG_ONLY_ALL = True   # dic. 2026: solo compras en todos los mercados (ratio de la cuenta 4,70 / 4,36 -> 5,01 / 4,43)
 STATE, TRADES = "mensual_state.json", "mensual_trades.csv"
 RISK = 5.0
 EMA_W, WARM, LOOK_W = 10, 24, 12
@@ -55,12 +56,12 @@ def run(mkt, d, cost):
     up, dn = w.close > e, w.close < e
     out = {}
     for name, keys, rr, am, _ in rb.STRATS:
-        tr, pend = rb.trail_engine(w, up, dn, pb.signal(w, keys), am, WARM, cost)
+        tr, pend = rb.trail_engine(w, up, dn, pb.signal(w, keys), am, WARM, cost, LONG_ONLY_ALL)
         out[name[:2]] = (tr, pend, rb.TRAIL_ATR, am)
     old = mb.LOOK
     try:
         mb.LOOK = LOOK_W
-        tr, pend = mb.engine(w, cost)
+        tr, pend = mb.engine(w, cost, long_only=LONG_ONLY_ALL)
     finally:
         mb.LOOK = old
     out["12m"] = (tr, pend, mb.TRAIL_ATR, mb.SL_ATR)
