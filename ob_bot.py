@@ -7,10 +7,13 @@ Regla:
   BOS alcista = la vela cierra por encima del ultimo maximo de swing (la anterior cerraba por debajo).
   Order Block alcista = la ultima vela bajista entre el ultimo minimo de swing y la vela del BOS.
   Solo a favor de la tendencia SEMANAL (precio semanal sobre su EMA 50 para compras, debajo para ventas).
-  ORDEN LIMITADA en el borde del OB (maximo del OB para compras, minimo para ventas), valida 10 velas.
+  ORDEN LIMITADA a MITAD del OB (el "mean threshold" del Smart Money), valida 10 velas.
   Se anula si una vela CIERRA al otro lado del OB antes de ejecutarse, o si hay una rotura de estructura nueva
   (entonces se evalua esa). Una sola orden viva por mercado y una operacion a la vez.
-  SL: al otro lado del OB (-/+ 0,1 ATR). Sin TP: stop dinamico a 5 ATR del mejor cierre, maximo 250 velas.
+  SL: al otro lado del OB (-/+ 0,1 ATR). Sin TP: stop dinamico a 8 ATR del mejor cierre, maximo 250 velas.
+  (dic. 2026, 2.a ronda: antes entrada en el borde del OB y 5 ATR. Busqueda de 3.000 combinaciones elegidas con
+  1995-2010 y comprobadas con 2011-hoy: de +0,95 R a +2,26 R por operacion (+2,01 / +2,38), unos 350 €/año sola
+  (antes ~185); en la cuenta, ratio de 5,26 / 5,85 a 6,13 / 6,18. Estable entre 7 y 10 ATR.)
   (dic. 2026: antes giros K=3, orden valida 20 velas, 3 ATR / 120 velas. Elegido solo con 1995-2010; en 2011-hoy el
   bot paso de +0,40 a +0,82 R por operacion y de ratio 0,50 a 1,00.)
 
@@ -36,7 +39,8 @@ import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
 SKIP = {"IBEX 35", "DAX"}       # en estos dos el Order Block no ha funcionado en el backtest
-K, VALID, TRAIL_ATR, MAX_BARS = 2, 10, 5.0, 250
+K, VALID, TRAIL_ATR, MAX_BARS = 2, 10, 8.0, 250
+ENTRY_MID = True          # entrada a mitad del Order Block (False = en el borde, como antes)
 STATE, TRADES = "ob_state.json", "ob_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
 
@@ -89,7 +93,7 @@ def setups(d, cost):
             i += 1
             continue
         top, bot = h[ob], l[ob]
-        entry = top if sg == 1 else bot
+        entry = (top + bot) / 2 if ENTRY_MID else (top if sg == 1 else bot)
         stop = (bot if sg == 1 else top) - sg * 0.1 * a[i]
         risk = abs(entry - stop)
         if risk < 0.2 * a[i]:
@@ -132,7 +136,8 @@ def setups(d, cost):
         best, stop_t, x, Rr, why = entry, stop, None, None, None
         for t in range(fill, min(fill + MAX_BARS, n)):
             if (l[t] <= stop_t) if sg == 1 else (h[t] >= stop_t):
-                Rr, x = (stop_t - entry) * sg / risk, t
+                px = (min(o[t], stop_t) if sg == 1 else max(o[t], stop_t)) if t > fill else stop_t   # hueco: sale a la apertura
+                Rr, x = (px - entry) * sg / risk, t
                 why = "stop dinámico" if (stop_t - stop) * sg > 1e-9 else "stop inicial"
                 break
             best = max(best, c[t]) if sg == 1 else min(best, c[t])
@@ -169,7 +174,7 @@ def msg_order(mkt, icon, s, mult=1.0):
             s["until"].strftime("%d/%m"), "por debajo" if s["dir"] == 1 else "por encima",
             num(s["ob_bot"] if s["dir"] == 1 else s["ob_top"])),
         "",
-        "Por qué: rotura de estructura (BOS) a favor de la tendencia semanal; se entra en el retesteo del Order Block. "
+        "Por qué: rotura de estructura (BOS) a favor de la tendencia semanal; se entra a mitad del Order Block. "
         "Acierta ~1 de cada 4, pero las buenas suelen ser grandes. Solo en demo.",
     ]), s["dir"], mkt=mkt)
 
