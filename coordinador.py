@@ -34,12 +34,14 @@ REB_UP, REB_DOWN = 1.5, 0.5
 # E) racha mala (dic. 2026): si las ultimas STREAK_N operaciones cerradas de un bot suman perdidas, su siguiente
 # operacion va a STREAK_MULT del riesgo. Backtest 1995-hoy: peor caida de -738 € a -405 €, ratio ganancia/caida
 # de 2,40 a 3,59 (por encima del placebo en 1995-2010 y en 2011-hoy); gana un 18 % menos.
-STREAK_N, STREAK_MULT = 10, 0.5
+STREAK_N, STREAK_MULT = 10, 0.25   # dic. 2026: x0,25 (antes x0,5)
 # F) racha mala de TODA la cuenta (dic. 2026): si las ultimas ACCT_N operaciones cerradas de la cuenta (todos los bots
 # juntos, ya con la regla E) suman perdidas, las siguientes van a ACCT_MULT del riesgo (se suma a la regla E).
 # Backtest 1995-hoy: peor caida de -258 € a -162 € (1995-2010) y de -339 € a -218 € (2011-hoy); ratio de 3,87 a 5,18
 # y de 4,61 a 5,69. Placebo (las mismas operaciones a mitad, al azar): 3,81 y 4,28. Gana un 16-20 % menos.
-ACCT_N, ACCT_MULT = 30, 0.5
+ACCT_N, ACCT_MULT = 30, 0.25       # dic. 2026: x0,25 (antes x0,5)
+# Con E y A a x0,25 (sistema afinado, 1995-2010 / 2011-hoy): ratio de 4,00 / 8,53 a 6,42 / 11,62, peor caida de
+# -243 / -291 € a -130 / -173 €, gana un 15-19 % menos. Estable mirando 10-20 (E) y 30-50 (A) operaciones; x0 es peor.
 
 
 def family(bot):
@@ -406,7 +408,7 @@ def main():
         if bad:
             msgs.append(("r|%s|%s" % (f, datetime.now(timezone.utc).date()),
                          "📒 ⚠️ %s está en racha mala (sus últimas %d operaciones suman %s €): sus próximas operaciones "
-                         "van a mitad de riesgo en tu cuenta virtual hasta que se recupere." % (f.replace("Turtle", "Tortuga"), STREAK_N,
+                         "van a un cuarto del riesgo en tu cuenta virtual hasta que se recupere." % (f.replace("Turtle", "Tortuga"), STREAK_N,
                                                                                          num(v, 0))))
         elif f in racha:
             msgs.append(("r|%s|%s" % (f, datetime.now(timezone.utc).date()),
@@ -418,7 +420,7 @@ def main():
         if bad:
             msgs.append(("rc|%s" % datetime.now(timezone.utc).date(),
                          "📒 🧯 Tu cuenta virtual está en racha mala (las últimas %d operaciones de todos los bots suman %s €): "
-                         "todas las operaciones nuevas van a mitad de riesgo hasta que se recupere." % (ACCT_N, num(v, 0))))
+                         "todas las operaciones nuevas van a un cuarto del riesgo hasta que se recupere." % (ACCT_N, num(v, 0))))
         else:
             msgs.append(("rc|%s" % datetime.now(timezone.utc).date(),
                          "📒 ✅ Tu cuenta virtual ha salido de la racha mala: las operaciones vuelven a su riesgo normal."))

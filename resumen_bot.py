@@ -82,9 +82,9 @@ def summary(df, st, errors):
     try:
         cst = json.load(open("coordinador_state.json"))
         malos = [k for k, v in cst.get("racha", {}).items() if v]
-        L.append("⚠️ En racha mala (mitad de riesgo): %s" % (", ".join(sorted(malos)) if malos else "ninguno"))
+        L.append("⚠️ En racha mala (un cuarto del riesgo): %s" % (", ".join(sorted(malos)) if malos else "ninguno"))
         if cst.get("racha_cuenta"):
-            L.append("🧯 Toda la cuenta está en racha mala: operaciones nuevas a mitad de riesgo")
+            L.append("🧯 Toda la cuenta está en racha mala: operaciones nuevas a un cuarto del riesgo")
     except Exception:  # noqa: BLE001
         pass
     L += ["", "📊 Cerradas: %d" % len(cl)]
