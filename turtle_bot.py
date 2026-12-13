@@ -8,6 +8,9 @@ Mercados: los 17 del bot de rupturas.  N = media de 20 dias del rango verdadero.
   STOP:    2 N detras de la ULTIMA unidad, para todas las unidades.
   SALIDA:  orden stop en el minimo de 20 velas (compras) / maximo de 20 velas (ventas).
 Riesgo: 1,25 € por unidad (5 € como mucho con 4 unidades).
+SOLO COMPRAS (dic. 2026) en todos los mercados de este bot (antes vendia en metales y cripto): en el backtest
+1995-hoy, misma ganancia (~200 €/año) con menos caida (-155 € -> -138 €) y la cuenta de 5,41 / 5,41 a 5,48 / 5,80.
+(La Tortuga del bot Cripto 4h usa este mismo motor pero sigue comprando y vendiendo.)
 Backtest 17 mercados (con costes): media +2,3 R por operacion (sobre 1 unidad), positivo en las dos mitades; con tu
 cartera y el coordinador la ganancia por euro de caida pasa de 1,54 a 1,60 (2020-hoy: de 2,85 a 2,99).
 
@@ -32,12 +35,13 @@ import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK_UNIT, MAX_UNITS, ADD_N, STOP_N, IN_LB, OUT_LB, NEAR_N = 1.25, 4, 0.5, 2.0, 55, 20, 2.0
+LONG_ONLY_ALL = True      # la Tortuga diaria solo compra (el bot Cripto 4h llama a engine() sin esto)
 STATE, TRADES = "turtle_state.json", "turtle_trades.csv"
 num, send = rb.num, rb.send
 
 
-def engine(d, cost):
-    """Devuelve (operaciones, plan_para_manana)."""
+def engine(d, cost, long_only=False):
+    """Devuelve (operaciones, plan_para_manana). long_only=True: ignora las roturas a la baja."""
     o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
     n = len(c)
     pc = np.r_[np.nan, c[:-1]]
@@ -49,7 +53,7 @@ def engine(d, cost):
     L20 = pd.Series(l).rolling(OUT_LB).min().shift(1).values
     idx, out, i = d.index, [], 260
     while i < n:
-        sg = 1 if h[i] > H55[i] else (-1 if l[i] < L55[i] else 0)
+        sg = 1 if h[i] > H55[i] else (-1 if l[i] < L55[i] and not long_only else 0)
         if not sg or np.isnan(N[i]):
             i += 1
             continue
@@ -124,7 +128,7 @@ def main():
     for k, (mkt, sym, cost, close_after, icon) in enumerate(rb.MARKETS):
         try:
             d = rb.from_csv(a.csv[k]) if a.csv else rb.fetch(sym, close_after)
-            trades, plan = engine(d, cost)
+            trades, plan = engine(d, cost, LONG_ONLY_ALL)
             trades = [t for t in trades if rb.allowed(mkt, t["dir"])]   # solo compras en indices y acciones
         except Exception as e:  # noqa: BLE001
             print("%s: sin datos (%s)" % (mkt, str(e)[:100]))
@@ -177,7 +181,7 @@ def main():
         else:
             N_ = plan["N"]
             near_b = plan["buy"] - plan["close"] <= NEAR_N * N_
-            near_s = plan["close"] - plan["sell"] <= NEAR_N * N_ and rb.allowed(mkt, -1)
+            near_s = plan["close"] - plan["sell"] <= NEAR_N * N_ and rb.allowed(mkt, -1) and not LONG_ONLY_ALL
             if near_b:
                 lines_near.append("• %s %s%s · 🟢 COMPRA si sube a %s (orden buy stop) · stop %s · %s" % (
                     icon, mkt, vi, num(plan["buy"]), num(plan["buy"] - STOP_N * N_), units_line(mkt, N_, plan["buy"]).lower()))

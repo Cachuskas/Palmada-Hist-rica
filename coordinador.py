@@ -251,7 +251,7 @@ def build(start=None, cache=None, errors=None):
         import turtle_bot as tt
         for mkt, sym, cost, ca, icon in rb.MARKETS:
             try:
-                for t in tt.engine(get(sym, ca), cost)[0]:
+                for t in tt.engine(get(sym, ca), cost, getattr(tt, "LONG_ONLY_ALL", False))[0]:
                     add("Turtle", mkt, "%s|%s" % (mkt, t["start"].strftime("%Y-%m-%d")), t["dir"], day(t["start"]),
                         t["exit_bar"] and day(t["exit_bar"]), t["units"][0][1], t["stop"], t["status"], t["R"],
                         t.get("open_R"), tt.RISK_UNIT, t["start"])
