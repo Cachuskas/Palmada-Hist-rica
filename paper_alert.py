@@ -142,7 +142,7 @@ def main():
         for k, _ in ev:
             if k.startswith("close|"):
                 sent.add(k)
-        send(f"Avisos activados. Simulado desde {paper_start:%d-%m-%Y %H:%M} UTC con 5 estrategias en BTC, ETH y SOL (velas H4). "
+        send(f"Avisos activados. Simulado desde {paper_start:%d-%m-%Y %H:%M} UTC con 4 estrategias (S1, S2, S4 y S5) en BTC, ETH y SOL (velas H4). "
              "Te avisare de cada señal, de cada cierre y mandare un resumen diario.")
     new = [(k, m) for k, m in ev if k not in sent]
     for k, m in new:

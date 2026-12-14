@@ -6,7 +6,7 @@ Pasa el dia 1 de cada mes (y el 2 de reserva, sin repetir avisos), con el mes ya
   - Mensual S5: tu S5 diario en velas mensuales, a favor de la tendencia (EMA 10 meses).
   - Mensual 12m: cierre mensual por encima del maximo (o por debajo del minimo) de los ultimos 12 meses.
 Entrada en la proxima apertura. Sin TP: stop dinamico mensual (3 ATR mensuales en S1/S5, 5 ATR en 12m).
-Solo compras en indices y acciones; en metales y cripto tambien ventas. 5 € de riesgo por operacion.
+Solo compras en indices y acciones; en metales y cripto tambien ventas. 7,5 € de riesgo por operacion.
 
 Backtest 1995-hoy (17 mercados, con costes): Mensual 12m +3,86 R por operacion (71 operaciones), Mensual S1
 +1,50 R (101), Mensual S5 +1,12 R (53). Unas 7 operaciones al ano, de meses o anos.
@@ -34,7 +34,7 @@ import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 LONG_ONLY_ALL = True   # dic. 2026: solo compras en todos los mercados (ratio de la cuenta 4,70 / 4,36 -> 5,01 / 4,43)
 STATE, TRADES = "mensual_state.json", "mensual_trades.csv"
-RISK = 5.0
+RISK = 7.5   # dic. 2026 (3.a ronda): de 5 a 7,5 €. Cuenta: ratio 2011-hoy 19,5 -> 20,4, 2019-hoy 24,3 -> 26,0; con x2,5 la caída se dispara
 EMA_W, WARM, LOOK_W = 10, 24, 12
 num, send = rb.num, rb.send
 NAMES = {"S1": "ruptura ATR (tu S1) en mensual", "S5": "tu S5 en mensual", "12m": "máximo/mínimo de 12 meses"}
@@ -121,10 +121,13 @@ def main():
         sys.exit(0 if send("📅 Prueba: el bot mensual (S1, S5 y máximo de 12 meses en velas mensuales) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
+    if not first and "r75" not in st and not a.backtest:
+        send("📅 Ajuste (dic. 2026): el bot mensual pasa de 5 € a 7,5 € por operación. Con el resto de bots la cuenta "
+             "gana más con la misma caída, también en 2019-hoy.")
     start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))
     if first and not a.backtest:
         send("📅 Bot mensual en marcha (simulado): tus estrategias S1, S5 y máximo/mínimo de 12 meses en velas "
-             "mensuales, en 17 mercados, 5 € por operación. Solo compras en índices y acciones. Pasa el día 1 de cada "
+             "mensuales, en 17 mercados, 7,5 € por operación. Solo compras en índices y acciones. Pasa el día 1 de cada "
              "mes con el mes cerrado. Hará muy pocas operaciones (unas 7 al año) y muy largas.")
     rows, moves, allR = [], [], []
     cclosed = rb.coord_closed("mensual")
@@ -185,7 +188,7 @@ def main():
         b = pd.DataFrame(allR, columns=["t", "s", "m", "R"])
         for s_, g in b.groupby("s"):
             print("Mensual %-4s %4d operaciones · acierto %2.0f %% · media %+.2f R" % (s_, len(g), 100 * (g.R > 0).mean(), g.R.mean()))
-        print("Total: %d operaciones, %+.0f € con 5 € por operación" % (len(b), b.R.sum() * RISK))
+        print("Total: %d operaciones, %+.0f € con 7,5 € por operación" % (len(b), b.R.sum() * RISK))
         return
     if moves:
         if rb.ssend("🔧 Actualiza tus stops (bot mensual, simulado):\n" + "\n".join(m[1] for m in moves), None):
@@ -193,7 +196,7 @@ def main():
                 stops[kb] = val
     if rows:
         pd.DataFrame(rows).to_csv(TRADES, index=False)
-    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops}, open(STATE, "w"))
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops, "r75": True}, open(STATE, "w"))
     print("Pasada completada.")
 
 

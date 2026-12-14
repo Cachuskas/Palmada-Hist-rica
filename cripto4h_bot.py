@@ -37,7 +37,9 @@ import turtle_bot as tb
 
 STATE = "cripto4h_state.json"
 COST = 0.0011
-RISK = {"Tortuga": tb.RISK_UNIT, "52s": 5.0, "Radge": 5.0, "EMA": 5.0}
+RISK = {"Tortuga": tb.RISK_UNIT, "52s": 5.0, "Radge": 5.0, "EMA": 2.5}
+# dic. 2026 (3.a ronda): EMA de 5 a 2,5 €. En la cuenta, ratio 2011-hoy de 18,3 a 19,5 y +140 €/año (se activa menos
+# la regla de racha); estable entre x0,4 y x0,6. El peor arranque de cuenta igual.
 ASSETS = [("BTC", "BTC/USDT", "🟠"), ("ETH", "ETH/USDT", "🔷"), ("SOL", "SOL/USDT", "🟣")]
 DAYS = 500                    # historial de 1h que se descarga en cada pasada (suficiente para 250 velas de 4h)
 LOOK_52 = 250
@@ -215,8 +217,12 @@ def main():
     start, sent = pd.Timestamp(st["start"]), set(st["sent"])
     if "ema_on" not in st and not a.backtest:
         send("🪙 Nueva estrategia en el bot Cripto 4h: cruce de EMA 100/400 en velas de 1 hora (BTC, ETH y SOL, "
-             "solo compras, 5 € por operación). Te aviso de cada operación que entra o se cierra en tu cuenta virtual.")
+             "solo compras, 2,5 € por operación). Te aviso de cada operación que entra o se cierra en tu cuenta virtual.")
         st["ema_on"] = datetime.now(timezone.utc).isoformat()
+    if "ema_25" not in st and "ema_on" in st and not first and not a.backtest:
+        send("🪙 Ajuste (dic. 2026): el cruce de EMA 1h de cripto pasa de 5 € a 2,5 € por operación. Con el resto de "
+             "bots la cuenta gana más y con la misma caída.")
+    st["ema_25"] = True
     if first and not a.backtest:
         send("🪙 Bot Cripto 4h tendencia en marcha (simulado): Tortuga, máximos de 250 velas y Bollinger de Radge en "
              "velas de 4 horas de BTC, ETH y SOL, 5 € por operación. Te aviso de cada operación que entra o se cierra "
@@ -248,7 +254,7 @@ def main():
         for s_, g in b.groupby("s"):
             print("%-8s %4d operaciones · acierto %2.0f %% · media %+.2f R" % (s_, len(g), 100 * (g.R > 0).mean(), g.R.mean()))
         return
-    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "ema_on": st.get("ema_on")}, open(STATE, "w"))
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "ema_on": st.get("ema_on"), "ema_25": True}, open(STATE, "w"))
     print("Pasada completada.")
 
 

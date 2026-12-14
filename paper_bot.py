@@ -40,7 +40,8 @@ ASSETS = ["BTC/USDT", "ETH/USDT", "SOL/USDT"]
 STRATS = [
     ("S1 Ruptura ATR RR3 stop1", ["13"], 3.0, 1.0, 0.15),
     ("S2 Donchian+ATR RR3 stop3", ["11", "13"], 3.0, 3.0, 0.24),
-    ("S3 Donchian+ATR RR1.5 stop3", ["11", "13"], 1.5, 3.0, 0.12),
+    # S3 (Donchian+ATR RR1.5) quitada en dic. 2026: desde que no hay TP fijo era idéntica a S2 (mismas 451
+    # operaciones), así que cada operación de S2 se arriesgaba dos veces.
     ("S4 Ruptura ATR RR3 stop3", ["13"], 3.0, 3.0, 0.20),
     ("S5 Keltner+ATR RR3 stop3", ["12", "13"], 3.0, 3.0, 0.21),
 ]
