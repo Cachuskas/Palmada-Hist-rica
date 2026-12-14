@@ -86,7 +86,7 @@ def msg_signal(mkt, icon, strat, p, trail, am):
     cripto = mkt in rb.CRYPTO
     return sm.with_line("\n".join([
         "🗓️ Semanal %s · %s %s (simulado)" % (strat, icon, mkt),
-        "👉 Arriesga %s €" % num(RISK, 1),
+        rb.arriesga(RISK),
         "",
         "Señal: %s a mercado en la próxima apertura (%s)" % (lado, "ya, la cripto no cierra" if cripto else "el lunes"),
         "Estrategia: %s, con la semana ya cerrada." % NAMES[strat],

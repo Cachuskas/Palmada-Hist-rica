@@ -163,7 +163,7 @@ def msg_order(mkt, icon, s, mult=1.0):
     return sm.with_line("\n".join([
         "%s Order Block · %s (simulado)" % (icon, mkt),
         rb.cross_line(mult),
-        "👉 Arriesga %s €" % num(risk, 1),
+        rb.arriesga(risk),
         "",
         "Pon la orden limitada: %s en %s" % (lado, num(s["entry"])),
         "Order Block: %s – %s · SL %s (al otro lado del OB)" % (num(s["ob_bot"]), num(s["ob_top"]), num(s["stop"])),

@@ -40,6 +40,11 @@ STREAK_N, STREAK_MULT = 10, 0.25   # dic. 2026: x0,25 (antes x0,5)
 # Backtest 1995-hoy: peor caida de -258 € a -162 € (1995-2010) y de -339 € a -218 € (2011-hoy); ratio de 3,87 a 5,18
 # y de 4,61 a 5,69. Placebo (las mismas operaciones a mitad, al azar): 3,81 y 4,28. Gana un 16-20 % menos.
 ACCT_N, ACCT_MULT = 30, 0.25       # dic. 2026: x0,25 (antes x0,5)
+# G) FRENO DE CUENTA (dic. 2026): si la cuenta virtual (desde su inicio) esta mas de FRENO_PCT del capital por debajo de
+# su maximo, las operaciones nuevas van a FRENO_MULT del riesgo hasta que vuelva a estar cerca del maximo. Simulando
+# 120 cuentas nuevas (una por trimestre desde 1996, 2 años cada una): el peor caso pasa de -1.050 € a -331 € y el 10 %
+# peor de -559 € a -208 €, a cambio de ganar un tercio menos. Se suma a las reglas E y F.
+CAPITAL, FRENO_PCT, FRENO_MULT = 1000.0, 0.10, 0.25
 # Con E y A a x0,25 (sistema afinado, 1995-2010 / 2011-hoy): ratio de 4,00 / 8,53 a 6,42 / 11,62, peor caida de
 # -243 / -291 € a -130 / -173 €, gana un 15-19 % menos. Estable mirando 10-20 (E) y 30-50 (A) operaciones; x0 es peor.
 
@@ -73,6 +78,35 @@ def streaks(df):
         v = last_sum(np.datetime64("2262-01-01"))
         now[f] = (bool(v is not None and v < 0), None if v is None else float(v))
     return now
+def account_brake(df, acct_start):
+    """Columna 'freno' (True si la operacion entra con la cuenta mas de FRENO_PCT por debajo de su maximo) y lo aplica a
+    'mult' en orden de entrada (cada operacion frenada pesa menos en la cuenta). Devuelve (activo_ahora, caida_€)."""
+    df["freno"] = False
+    if acct_start is None or not len(df):
+        return (False, 0.0)
+    lim = FRENO_PCT * CAPITAL
+    sel = df[(df.senal >= acct_start) & df.te.notna()].sort_values("te")
+    closed = []          # (tx, €)
+    for i in sel.index:
+        te = df.at[i, "te"]
+        eq = sum(e for tx, e in closed if tx <= te)
+        pk = 0.0
+        run = 0.0
+        for tx, e in sorted(c for c in closed if c[0] <= te):
+            run += e
+            pk = max(pk, run)
+        if pk - eq > lim:
+            df.at[i, "freno"] = True
+            df.at[i, "mult"] = df.at[i, "mult"] * FRENO_MULT
+        if df.at[i, "status"] == "cerrada" and df.at[i, "tx"] is not None and not pd.isna(df.at[i, "R"]):
+            closed.append((df.at[i, "tx"], float(df.at[i, "R"]) * df.at[i, "base"] * df.at[i, "mult"]))
+    run = pk = 0.0
+    for tx, e in sorted(closed):
+        run += e
+        pk = max(pk, run)
+    return (bool(pk - run > lim), float(run - pk))
+
+
 def account_streak(df):
     """Columna 'acct' (True si la operacion entra con la cuenta en racha mala) y (en_racha_ahora, suma_€)."""
     df["acct"] = False
@@ -99,12 +133,12 @@ num, send = rb.num, rb.send
 # bots que solo compran en indices y acciones (dic. 2026)
 LONG_ONLY_BOTS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks",
                   "Semanal S1", "Semanal S5", "Semanal 52s", "Turtle", "Mensual S1", "Mensual S5", "Mensual 12m",
-                  "Pullback", "Retesteo", "RSI 3"}
+                  "Pullback", "Retesteo", "RSI 3", "Pullback + RSI 3"}
 # bots cuyas aperturas pueden mandar cerrar otras operaciones (los diarios, que avisan la víspera)
 TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Blocks", "Rebotes RSI2", "Kevin (impulsos)",
-            "Pullback", "Retesteo", "RSI 3"}
+            "Pullback", "Retesteo", "RSI 3", "Pullback + RSI 3"}
 FILEBOT = {"Rupturas S1": "rupturas", "Rupturas S5": "rupturas", "Soportes": "soportes", "52 semanas": "max52",
-           "Order Blocks": "ob", "Rebotes RSI2": "rebotes", "Pullback": "pullback", "Retesteo": "pullback", "RSI 3": "pullback",
+           "Order Blocks": "ob", "Rebotes RSI2": "rebotes", "Pullback": "pullback", "Retesteo": "pullback", "RSI 3": "pullback", "Pullback + RSI 3": "pullback",
            "Semanal S1": "semanal", "Semanal S5": "semanal", "Semanal 52s": "semanal",
            "Mensual S1": "mensual", "Mensual S5": "mensual", "Mensual 12m": "mensual"}
 
@@ -120,7 +154,7 @@ def day(x):
     return ts(x).normalize()
 
 
-def build(start=None, cache=None, errors=None):
+def build(start=None, cache=None, errors=None, acct_start=None):
     """Todas las operaciones de todos los bots (desde 'start' si se da), con las reglas C y D aplicadas.
     Devuelve (DataFrame, eventos_C, precios_apertura)."""
     cache = {} if cache is None else cache
@@ -358,6 +392,7 @@ def build(start=None, cache=None, errors=None):
     df.loc[df.streak, "mult"] = df.loc[df.streak, "mult"] * STREAK_MULT
     df.attrs["acct_now"] = account_streak(df)
     df.loc[df.acct, "mult"] = df.loc[df.acct, "mult"] * ACCT_MULT
+    df.attrs["freno_now"] = account_brake(df, acct_start if acct_start is not None else start)
     df["eur_riesgo"] = df.base * df.mult
     if start is not None:
         df = df[df.senal >= start]
@@ -379,7 +414,11 @@ def main():
              "(x1,5 si ya hay una tendencia comprada, x0,5 si no).")
     sent, closed = set(st["sent"]), {k: set(v) for k, v in st.get("closed", {}).items()}
     errors = []
-    df, events, opens = build(None, errors=errors)
+    try:
+        acct0 = pd.Timestamp(json.load(open("resumen_state.json"))["start"])
+    except Exception:  # noqa: BLE001
+        acct0 = None
+    df, events, opens = build(None, errors=errors, acct_start=acct0)
     msgs = []
     for ev in events:
         r = df.loc[ev["i"]]
@@ -410,9 +449,9 @@ def main():
         if key in sent:
             continue
         if r.mult > 1:
-            txt = "⭐ con tendencia comprada (%s) → riesgo x1,5 = %s €" % (r.get("trend_by"), num(r.eur_riesgo, 1))
+            txt = "⭐ con tendencia comprada (%s) → riesgo x1,5 = %s €" % (r.get("trend_by"), num(r.eur_riesgo * rb.ESCALA, 1))
         else:
-            txt = "sin tendencia comprada en ese mercado → riesgo x0,5 = %s €" % num(r.eur_riesgo, 1)
+            txt = "sin tendencia comprada en ese mercado → riesgo x0,5 = %s €" % num(r.eur_riesgo * rb.ESCALA, 1)
         if rb.SIMPLE:
             sent.add(key)      # en modo sencillo el tamaño del rebote ya lo aplica la cuenta virtual
             continue
@@ -441,6 +480,37 @@ def main():
             msgs.append(("rc|%s" % datetime.now(timezone.utc).date(),
                          "📒 ✅ Tu cuenta virtual ha salido de la racha mala: las operaciones vuelven a su riesgo normal."))
     st["racha_cuenta"] = bool(bad)
+    fr, dd = df.attrs.get("freno_now", (False, 0.0))
+    if bool(st.get("freno", False)) != fr and ("freno" in st or fr):
+        if fr:
+            msgs.append(("fr|%s" % datetime.now(timezone.utc).date(),
+                         "📒 🛑 FRENO DE CUENTA activado: tu cuenta virtual está %s € por debajo de su máximo (más del %d %%). "
+                         "Todas las operaciones nuevas van a un cuarto del riesgo hasta que la cuenta se recupere." % (
+                             num(-dd, 0), round(FRENO_PCT * 100))))
+        else:
+            msgs.append(("fr|%s" % datetime.now(timezone.utc).date(),
+                         "📒 ✅ Freno de cuenta desactivado: la cuenta se ha recuperado y las operaciones vuelven a su riesgo."))
+    st["freno"] = bool(fr)
+    # H) operaciones huérfanas (dic. 2026): si una operación abierta desde el inicio de tu cuenta desaparece del todo de
+    # los bots (cambio de versión, de datos o de reglas), ningún bot te avisará de cerrarla: se avisa aquí una vez.
+    now_open = {}
+    for r in df[(df.status == "abierta") & (df.senal >= start)].itertuples():
+        now_open[r.kb] = dict(bot=r.bot, mercado=r.mercado, txt="%s · %s %s (entrada %s)" % (
+            r.bot, "compra" if r.dir == 1 else "venta", r.mercado, num(r.entry) if r.entry is not None else "?"))
+    present = set(df.kb)
+    seen = set(zip(df.bot, df.mercado))      # ese bot ha dado datos de ese mercado en esta pasada
+    for kb, o in st.get("open_keys", {}).items():
+        if not isinstance(o, dict):
+            continue
+        if kb in present:
+            continue
+        if (o["bot"], o["mercado"]) not in seen or any(o["mercado"] in e for e in errors):
+            now_open[kb] = o                  # fallo de datos: no se avisa, se vuelve a mirar en la próxima pasada
+            continue
+        msgs.append(("h|" + kb, "⚠️ Operación sin seguimiento: %s ya no aparece en ningún bot (ha cambiado la versión o "
+                                "los datos). Ningún bot te avisará de cerrarla: si la tienes abierta en la demo, "
+                                "ciérrala o gestiónala a mano." % o["txt"]))
+    st["open_keys"] = now_open
     for key, m in msgs:
         if send(m):
             sent.add(key)

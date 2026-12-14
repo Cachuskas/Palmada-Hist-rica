@@ -35,6 +35,17 @@ SIMPLE = os.environ.get("ALERTAS_DETALLADAS", "") != "1"   # alertas de una lín
 RISK_EUR = 5.0          # euros que arriesgas en MT5 en cada operacion (el simulador interno usa R, no cambia)
 
 
+
+def _escala():
+    """Capital real (cuenta.json); los avisos multiplican el riesgo por capital/1000."""
+    try:
+        return max(float(json.load(open("cuenta.json"))["capital"]) / 1000.0, 0.01)
+    except Exception:  # noqa: BLE001
+        return 1.0
+
+
+ESCALA = _escala()
+
 def send(text):
     """Manda un mensaje a Telegram. Devuelve True si se envio (o si no hay Telegram configurado: solo se imprime)."""
     print(text + "\n")
@@ -69,8 +80,8 @@ def signal_msg(p):
     txt = (f"🪙 SEÑAL {p['activo']} · {p['estrategia'].split()[0]} (simulado)\n{side}\n"
             f"Referencia ~{price(ref)} (la entrada simulada es la apertura de la vela que acaba de empezar)\n"
             f"🛑 Stop inicial ~{price(sl)}  |  sin objetivo: stop dinámico a {pb.TRAIL_ATR:g} ATR del mejor cierre\n"
-            f"💶 Arriesga {RISK_EUR:g} € → tamaño ≈ {coin(RISK_EUR / dist)} {asset} "
-            f"(5 € ÷ {price(dist)} de distancia al stop; precio en USDT, aprox.). "
+            f"💶 Arriesga {RISK_EUR * ESCALA:g} € → tamaño ≈ {coin(RISK_EUR * ESCALA / dist)} {asset} "
+            f"({RISK_EUR * ESCALA:g} € ÷ {price(dist)} de distancia al stop; precio en USDT, aprox.). "
             f"Deja correr la ganancia (máximo {pb.HOLD // 6} días)\n{p['estrategia']}")
     return sm.with_line(txt, p["dir"], mkt=p["activo"])
 

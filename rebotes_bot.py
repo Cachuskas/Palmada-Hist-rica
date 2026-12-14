@@ -68,11 +68,12 @@ def rsi(c, n):
 
 
 def size_line(stock, dist, price):
+    RISK_ = RISK * rb.ESCALA
     if stock:
-        q = RISK / dist
+        q = RISK_ / dist
         return "Tamaño: %s acciones (unos %s $ de posición) para arriesgar %s € si salta el stop" % (
-            num(q, 2), num(q * price, 0), num(RISK, 0))
-    return "Tamaño: %s € por punto para arriesgar %s € si salta el stop" % (num(RISK / dist, 3), num(RISK, 0))
+            num(q, 2), num(q * price, 0), num(RISK_, 0))
+    return "Tamaño: %s € por punto para arriesgar %s € si salta el stop" % (num(RISK_ / dist, 3), num(RISK_, 0))
 
 
 def market_ok(d, spx):

@@ -327,7 +327,28 @@ def ssend(full, short):
     return send(full)
 
 
+def _escala():
+    """Capital real de tu cuenta (archivo cuenta.json, p. ej. {"capital": 10000}). Los bots se miden con una cuenta de
+    1.000 €; los avisos multiplican el riesgo y el tamaño por capital/1000. La cuenta virtual del resumen sigue en 1.000 €."""
+    try:
+        return max(float(json.load(open("cuenta.json"))["capital"]) / 1000.0, 0.01)
+    except Exception:  # noqa: BLE001
+        return 1.0
+
+
+ESCALA = _escala()
+
+
+def arriesga(risk):
+    """Línea '👉 Arriesga X €' ya escalada a tu capital."""
+    if ESCALA == 1.0:
+        return "👉 Arriesga %s €" % num(risk, 1)
+    return "👉 Arriesga %s € (cuenta de %s €; en la cuenta virtual de 1.000 €: %s €)" % (
+        num(risk * ESCALA, 1), num(1000 * ESCALA, 0), num(risk, 2))
+
+
 def size_line(mkt, dist, price, risk=RISK_EUR):
+    risk = risk * ESCALA
     if mkt in STOCKS:
         q = risk / dist
         return "Para arriesgar %s €: %s acciones (unos %s $ de posición)" % (num(risk, 1), num(q, 2), num(q * price, 0))
@@ -352,7 +373,7 @@ def msg_signal(mkt, icon, strat, p, rr, conf=False, mult=1.0):
              ("⭐ CONFLUENCIA: impulso dominante y RSI 21 a favor" if conf else "Normal: sin confluencia")]
     if strat.startswith("S1"):
         lines.append(cross_line(mult))
-    lines.append("👉 Arriesga %s €" % num(risk, 1))
+    lines.append(arriesga(risk))
     return sm.with_line("\n".join(lines + [
         "",
         "Señal %s: %s a mercado en la próxima apertura" % (strat.split()[0], lado),

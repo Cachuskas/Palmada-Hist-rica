@@ -67,7 +67,7 @@ def h4(symbol, days=DAYS):
     return d
 
 
-RADGE_LOOSE, LOOSE_52 = None, None   # (R, ATR): al ir +R el stop dinamico pasa a ATR. None = sin cambio
+RADGE_LOOSE, LOOSE_52 = (3.0, 6.0), (5.0, 10.0)   # dic. 2026: Radge a 6 ATR al ir +3R; 52s a 10 ATR al ir +5R (deja correr las grandes)
 
 
 def radge(d, cost=COST):

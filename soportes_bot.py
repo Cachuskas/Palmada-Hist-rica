@@ -145,7 +145,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
     return sm.with_line("\n".join([
         "%s Soporte/resistencia · %s (simulado)" % (icon, mkt),
         rb.cross_line(mult),
-        "👉 Arriesga %s €" % num(risk, 1),
+        rb.arriesga(risk),
         "",
         "Señal: %s a mercado en la próxima apertura" % lado,
         "Rompió la %s en %s y ahora ha vuelto a tocarla y ha cerrado %s (retesteo)." % (

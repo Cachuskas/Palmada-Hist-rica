@@ -37,6 +37,17 @@ from datetime import datetime, timezone
 
 import numpy as np
 import semaforo as sm  # semáforo 0-4 (solo informativo)
+
+
+def _escala():
+    """Capital real (cuenta.json); los avisos multiplican el riesgo por capital/1000."""
+    try:
+        return max(float(json.load(open("cuenta.json"))["capital"]) / 1000.0, 0.01)
+    except Exception:  # noqa: BLE001
+        return 1.0
+
+
+ESCALA = _escala()
 import pandas as pd
 
 # Indices desactivados (dic. 2026): desde 2020 apenas aportaban (+15 €/ano con 10 € por operacion).
@@ -363,9 +374,9 @@ def msg_kevin(kind, s, g=GOLD):
             "SL %s · TP %s (%d:1)" % (num(s["stop"]), num(s["tp"]), rr),
             "En tu CFD: SL a %s y TP a %s del precio de entrada" % (num(s["risk"]), num(rr * s["risk"])),
             ("Para arriesgar %.0f €: %s %s (unos %s $ de posición)" % (
-                RISK_EUR, num(RISK_EUR / s["risk"], 4), g["name"], num(RISK_EUR / s["risk"] * s["entry"], 0))
+                RISK_EUR * ESCALA, num(RISK_EUR * ESCALA / s["risk"], 4), g["name"], num(RISK_EUR * ESCALA / s["risk"] * s["entry"], 0))
              if g["name"] != "ORO" else
-             "Para arriesgar %.0f € usa %s € por %s" % (RISK_EUR, num(RISK_EUR / s["risk"], 2), g["unit"])),
+             "Para arriesgar %.0f € usa %s € por %s" % (RISK_EUR * ESCALA, num(RISK_EUR * ESCALA / s["risk"], 2), g["unit"])),
             "",
             "Por qué: impulso dominante a favor del RSI 21 diario; entrada en el 50 %% de la 'cajita' con el RSI "
             "en su franja 45-55. Histórico: %s. Solo en demo." % g["hist"],
@@ -437,7 +448,7 @@ def msg_order(name, s):
         "Nueva orden: %s" % lado,
         "Entrada %s · SL %s · TP %s (2:1) en el índice" % (num(s["entry"]), num(s["stop"]), num(s["tp"])),
         "En tu CFD: SL a %s puntos y TP a %s puntos de la entrada" % (num(s["risk"]), num(RR * s["risk"])),
-        "Para arriesgar %.0f € usa %s € por punto" % (RISK_EUR, num(RISK_EUR / s["risk"], 2)),
+        "Para arriesgar %.0f € usa %s € por punto" % (RISK_EUR * ESCALA, num(RISK_EUR * ESCALA / s["risk"], 2)),
         "Válida hasta el %s si no se ejecuta antes." % day(s["until"]),
         "",
         "Por qué: impulso que rompió la estructura a favor de la tendencia; se entra en su retroceso del 61,8 %.",

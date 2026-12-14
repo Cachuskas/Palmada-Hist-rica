@@ -107,7 +107,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
     return sm.with_line("\n".join([
         "%s Máximo de 52 semanas · %s (simulado)" % (icon, mkt),
         rb.cross_line(mult),
-        "👉 Arriesga %s €" % num(risk, 1),
+        rb.arriesga(risk),
         "",
         "Señal: %s a mercado en la próxima apertura" % lado,
         "Ha cerrado %s del %s de 52 semanas (%s)." % ("por encima" if p["dir"] == 1 else "por debajo",
