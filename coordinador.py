@@ -140,7 +140,7 @@ TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Block
 FILEBOT = {"Rupturas S1": "rupturas", "Rupturas S5": "rupturas", "Soportes": "soportes", "52 semanas": "max52",
            "Order Blocks": "ob", "Rebotes RSI2": "rebotes", "Pullback": "pullback", "Retesteo": "pullback", "RSI 3": "pullback", "Pullback + RSI 3": "pullback",
            "Semanal S1": "semanal", "Semanal S5": "semanal", "Semanal 52s": "semanal",
-           "Mensual S1": "mensual", "Mensual S5": "mensual", "Mensual 12m": "mensual"}
+           "Mensual S1": "mensual", "Mensual S5": "mensual", "Mensual 12m": "mensual", "Fed → Oro": "fed_oro"}
 
 
 def ts(x):
@@ -244,6 +244,20 @@ def build(start=None, cache=None, errors=None, acct_start=None):
                             ob.RISK * rb.cross_mult(xr, s["bos_bar"], s["dir"]), s["bos_bar"])
             except Exception as e:  # noqa: BLE001
                 errors.append("Order Blocks %s: %s" % (mkt, str(e)[:40]))
+    try:   # Fed -> Oro (dic. 2026): compra oro tras cada bajada de tipos de la Fed
+        import fed_oro_bot as fo
+        ca_ = next(m[3] for m in rb.MARKETS if m[0] == fo.MKT)
+        cost_ = next(m[2] for m in rb.MARKETS if m[0] == fo.MKT)
+        trades, pend = fo.engine(get(fo.SYM, ca_), cost_, fo.cut_dates(errors=errors))
+        for t in trades:
+            add("Fed → Oro", fo.MKT, "%s|%s" % (fo.MKT, t["signal_bar"].strftime("%Y-%m-%d")), 1, day(t["entry_bar"]),
+                t["exit_bar"] and day(t["exit_bar"]), t["entry"], t["stop"], t["status"], t["R"], t.get("open_R"),
+                fo.RISK, t["signal_bar"])
+        if pend:
+            add("Fed → Oro", fo.MKT, "%s|%s" % (fo.MKT, pend["signal_bar"].strftime("%Y-%m-%d")), 1,
+                day(pend["signal_bar"]) + DAY, None, None, None, "señal", None, None, 0.0, pend["signal_bar"])
+    except Exception as e:  # noqa: BLE001
+        errors.append("Fed → Oro: %s" % str(e)[:60])
     rbt = mods.get("rebotes_bot")
     if rbt:
         try:
