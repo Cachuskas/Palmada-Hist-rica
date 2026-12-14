@@ -2,3 +2,6 @@ fecha_utc,accion,tipo,veredicto,lado,entrada,sl,tp,acciones
 2026-12-11 16:41,AVGO,Resultados,DEJAR PASAR,,,,,
 2026-12-14 15:36,AMD,Prevision,DEJAR PASAR,,,,,
 2026-12-14 15:36,MSTR,Recompra o dividendo,DEJAR PASAR,,,,,
+2026-12-14 17:16,NVDA,Prevision,ENTRAR,VENTA (corto),125.74,126.80,123.61,7
+2026-12-14 17:16,MSTR,Recompra o dividendo,DEJAR PASAR,,,,,
+2026-12-14 17:16,ORCL,Resultados,DEJAR PASAR,,,,,
