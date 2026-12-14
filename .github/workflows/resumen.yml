@@ -49,7 +49,7 @@ jobs:
         run: |
           git config user.name "resumen-bot"
           git config user.email "resumen-bot@users.noreply.github.com"
-          for f in resumen_state.json cuenta_operaciones.csv; do
+          for f in resumen_state.json cuenta_operaciones.csv cuenta_estado.json; do
             if [ -f "$f" ]; then git add "$f"; fi
           done
           if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
