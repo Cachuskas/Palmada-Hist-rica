@@ -38,10 +38,14 @@ RISK_EUR = 5.0          # euros que arriesgas en MT5 en cada operacion (el simul
 
 def _escala():
     """Capital real (cuenta.json); los avisos multiplican el riesgo por capital/1000."""
-    try:
-        return max(float(json.load(open("cuenta.json"))["capital"]) / 1000.0, 0.01)
+    try:   # dic. 2026: también crece o baja con el saldo de la cuenta (cuenta.py)
+        import cuenta
+        return cuenta.escala()
     except Exception:  # noqa: BLE001
-        return 1.0
+        try:
+            return max(float(json.load(open("cuenta.json"))["capital"]) / 1000.0, 0.01)
+        except Exception:  # noqa: BLE001
+            return 1.0
 
 
 ESCALA = _escala()

@@ -309,11 +309,13 @@ def _lado(dirn):
 
 
 def nota_nueva(icon, mkt, bot, dirn, risk=None, cuando="entra en la próxima apertura"):
+    risk = risk * CRECE if risk else risk
     return "📒 Nueva operación en tu cuenta virtual: %s de %s %s · %s%s · %s." % (
         _lado(dirn), icon, mkt, bot, (" · riesgo %s €" % num(risk, 2 if risk < 2 else 1)) if risk else "", cuando)
 
 
 def nota_cerrada(icon, mkt, bot, dirn, R, risk=None, motivo=None):
+    risk = risk * CRECE if risk else risk
     eur = (" ≈ %s €" % ("%+.2f" % (R * risk)).replace(".", ",")) if risk else ""
     return "📒 %s Cerrada en tu cuenta virtual: %s de %s %s · %s%s: %s R%s." % (
         "🎯" if R > 0 else "🛑", _lado(dirn), icon, mkt, bot, (" (%s)" % motivo) if motivo else "",
@@ -330,13 +332,26 @@ def ssend(full, short):
 def _escala():
     """Capital real de tu cuenta (archivo cuenta.json, p. ej. {"capital": 10000}). Los bots se miden con una cuenta de
     1.000 €; los avisos multiplican el riesgo y el tamaño por capital/1000. La cuenta virtual del resumen sigue en 1.000 €."""
+    try:   # dic. 2026: también crece o baja con el saldo de la cuenta (cuenta.py)
+        import cuenta
+        return cuenta.escala()
+    except Exception:  # noqa: BLE001
+        try:
+            return max(float(json.load(open("cuenta.json"))["capital"]) / 1000.0, 0.01)
+        except Exception:  # noqa: BLE001
+            return 1.0
+
+
+def _crece():
     try:
-        return max(float(json.load(open("cuenta.json"))["capital"]) / 1000.0, 0.01)
+        import cuenta
+        return cuenta.crecimiento()
     except Exception:  # noqa: BLE001
         return 1.0
 
 
 ESCALA = _escala()
+CRECE = _crece()      # saldo de la cuenta virtual / 1.000: los euros de las notas van en % del saldo
 
 
 def arriesga(risk):

@@ -2,7 +2,7 @@
 CUENTA VIRTUAL + RESUMEN DIARIO de todos los bots -> Telegram (sobre las 23:00 de Madrid).
 
 Lleva una cuenta simulada que empieza con 1.000 € el dia que se pone en marcha y le suma o resta el resultado
-en euros de cada operacion que cierran los bots, con el mismo riesgo que dicen sus avisos:
+en euros de cada operacion que cierran los bots, con el mismo riesgo que dicen sus avisos (dic. 2026: en % del saldo; ver cuenta.py):
   Rupturas S1/S5 (2,5 € o 7,5 € con confluencia), Soportes (5 €), Order Blocks (5 €), 52 semanas (5 €)
   (en S1, Soportes, OB y 52 semanas: x2 con cruce de EMAs 12/26 reciente, x0,8 sin el),
   Rebotes RSI(2) (15 €), Kevin/impulsos (10 €), Pullback, Retesteo, RSI 3 y Pullback + RSI 3 (5 €), Fed → Oro (10 €) y Criptos 4h S1, S2, S4 y S5 (5 €).
@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
+import cuenta  # dic. 2026: cada bot arriesga un % del saldo (interés compuesto)
 import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
@@ -52,6 +53,7 @@ def collect(start):
         df["cierre"] = df.tx.where(df.status == "cerrada")
         df["eur"] = np.where(df.status == "cerrada", df.R.astype(float) * df.eur_riesgo, np.nan)
         df["flot"] = np.where(df.status == "abierta", df.open_R.astype(float).fillna(0) * df.eur_riesgo, 0.0)
+        df, _ = cuenta.compuesto(df, START_BALANCE)   # cada operación arriesga su % del saldo que había al entrar
     return df, errors
 
 
@@ -68,6 +70,7 @@ def summary(df, st, errors):
          "Cuenta virtual desde el %s (1.000 € al empezar) · todo simulado" % start.strftime("%d/%m/%Y"), ""]
     L.append("💰 Saldo: %s (%s · %s)" % (eur(bal, False), eur(total), ("%+.1f %%" % (100 * total / START_BALANCE)).replace(".", ",")))
     L.append("📅 Desde el último resumen: %s" % eur(bal - prev))
+    L.append("📐 Riesgo por operación: un %% fijo del saldo · ahora 0,5 %% = %s (era 5 € con 1.000 €)" % eur(5.0 * bal / START_BALANCE, False))
     L.append("⏳ Con las abiertas (flotante %s): %s" % (eur(flot), eur(bal + flot, False)))
     if len(cl):
         eq = START_BALANCE + cl.eur.cumsum()
@@ -163,6 +166,7 @@ def main():
     if send(text):
         st["sent"] = sorted(set(st["sent"]) | {key})[-400:]
         st["last_balance"] = bal
+    cuenta.guardar(bal, datetime.now(timezone.utc).date())   # los avisos de mañana usan este saldo
     if len(df):
         df.drop(columns=["open_R"]).to_csv("cuenta_operaciones.csv", index=False)
     json.dump(st, open(STATE, "w"))
