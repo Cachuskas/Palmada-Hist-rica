@@ -38,6 +38,7 @@ import semaforo as sm  # semáforo 0-4 (solo informativo)
 RISK = 5.0
 LOOK, SL_ATR, TRAIL_ATR, MAX_BARS = 250, 2.0, 5.0, 250   # los usan el semanal, el mensual y el cripto 4h
 D_SL_ATR, D_TRAIL_ATR, D_LONG_ONLY = 1.5, 6.0, True        # version DIARIA (este bot)
+D_LOOSE = (5.0, 12.0)   # dic. 2026: en el diario, al ir +5R el stop dinamico pasa de 6 a 12 ATR
 SKIP = {"RUSSELL 2000", "DAX"}      # en estos dos no ha funcionado en el backtest
 STATE, TRADES = "max52_state.json", "max52_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
@@ -49,7 +50,7 @@ def atr(d, n=14):
     return tr.ewm(alpha=1 / n, adjust=False).mean().values
 
 
-def engine(d, cost, daily=False, long_only=None):
+def engine(d, cost, daily=False, long_only=None, loose=None):
     """Devuelve (operaciones, senal_pendiente). daily=True: ajustes de la version diaria (D_*)."""
     SL_ATR_, TRAIL_ATR_ = (D_SL_ATR, D_TRAIL_ATR) if daily else (SL_ATR, TRAIL_ATR)
     long_only = (daily and D_LONG_ONLY) if long_only is None else long_only
@@ -79,7 +80,9 @@ def engine(d, cost, daily=False, long_only=None):
                 why = "stop dinámico" if (stop - init) * sg > 1e-9 else "stop inicial"
                 break
             best = max(best, c[t]) if sg == 1 else min(best, c[t])
-            new = best - sg * TRAIL_ATR_ * a[t]
+            L_ = loose if loose is not None else (D_LOOSE if daily else None)
+            tr_ = L_[1] if (L_ and (best - entry) * sg >= L_[0] * risk) else TRAIL_ATR_
+            new = best - sg * tr_ * a[t]
             stop = max(stop, new) if sg == 1 else min(stop, new)
         t_ = dict(signal_bar=idx[i], entry_bar=idx[e], dir=sg, level=lvl, entry=entry, stop=init, cur_stop=stop,
                   risk=risk, atr=a[i], status="abierta", exit_bar=None, R=None, motivo=None,
@@ -111,7 +114,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
                                                     "máximo" if p["dir"] == 1 else "mínimo", num(p["level"])),
         "SL inicial ≈ %s (%g ATR; a %s del cierre %s)" % (
             num(p["stop_ref"]), D_SL_ATR, num(dist), num(p["ref_price"])),
-        "Sin TP: stop dinámico a %s (%g ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
+        "Sin TP: stop dinámico a %s (%g ATR) del mejor cierre (a 12 ATR cuando vaya +5R); o trailing de MT5 a unos %s puntos." % (
             num(D_TRAIL_ATR * p["atr"]), D_TRAIL_ATR, num(D_TRAIL_ATR * p["atr"], 0)),
         size_line(mkt, dist, p["ref_price"], risk),
         "",
