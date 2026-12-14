@@ -19,7 +19,7 @@ Regla (version "ROTURA Y RETESTEO", 3.a ronda dic. 2026):
   daban +1,12 / +0,89 R y ~550 €/año. En la cuenta: ratio 6,79 / 9,89 -> 5,44 / 10,62 (mas euros, algo mas de
   caida antes de 2011). Ojo: entrar al azar en tendencia con la misma salida da parecido; casi todo el
   beneficio viene de dejar correr las operaciones.
-Riesgo: 5 € por operacion (0,5 % de 1000 €).
+Riesgo: 3,75 € por operacion (0,375 % del saldo; dic. 2026, antes 5 €).
 
 Uso:
   python soportes_bot.py              # una pasada
@@ -38,7 +38,9 @@ import pandas as pd
 import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
-RISK = 5.0
+RISK = 3.75   # dic. 2026: de 5 a 3,75 € (0,375 % del saldo). Con el riesgo en % del saldo (cuenta.py), backtest de toda
+#              la cuenta: crecimiento casi igual (108/117 %/año en 1995-2010 / 2011-hoy) y peor caída de -25/-42 % a
+#              -21/-32 % (junto con Order Blocks a 2,5 €). Era el bot que más empujaba las caídas.
 KP, LOOKBACK_PIV, TOL, TRAIL_ATR, MAX_BARS = 3, 80, 1.0, 8.0, 250
 LOOSE_R, LOOSE_ATR = 5.0, 12.0     # al ir +5R, el stop dinamico pasa de 8 a 12 ATR
 RETEST_WIN, PROX, STOP_ATR = 20, 0.1, 0.1
@@ -180,10 +182,13 @@ def main():
         sys.exit(0 if send("📐 Prueba: el bot de soportes y resistencias (17 mercados) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
+    if not first and "r375" not in st and not a.backtest:
+        send("📐 Ajuste (dic. 2026): el bot de soportes pasa de 5 € a 3,75 € por operación (con el riesgo en % del saldo, "
+             "la cuenta gana casi lo mismo y su peor caída baja de -42 % a -32 % en el backtest).")
     start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))
     if first and not a.backtest:
         send("📐 Bot de soportes y resistencias en marcha (simulado): roturas de niveles en velas diarias en los "
-             "17 mercados, con stop dinámico y 5 € por operación. Te avisaré de cada señal, entrada y cierre, y en un "
+             "17 mercados, con stop dinámico y 3,75 € por operación. Te avisaré de cada señal, entrada y cierre, y en un "
              "solo mensaje diario de los stops que haya que mover.")
     rows, moves, allR = [], [], []
     cclosed = rb.coord_closed("soportes")
@@ -248,8 +253,8 @@ def main():
     if a.backtest:
         b = pd.DataFrame(allR, columns=["t", "R"])
         for lab, x in [("todo el historico", b), ("2020-hoy", b[b.t >= pd.Timestamp("2020-01-01", tz="UTC")])]:
-            print("%s: %d operaciones, media %+.2f R, total %+.0f € con 5 € por operacion" % (
-                lab, len(x), x.R.mean(), x.R.sum() * RISK))
+            print("%s: %d operaciones, media %+.2f R, total %+.0f € con %g € por operacion" % (
+                lab, len(x), x.R.mean(), x.R.sum() * RISK, RISK))
         return
     if moves:
         if _ent("🔧 Actualiza tus stops (soportes y resistencias, simulado):\n" + "\n".join(m[1] for m in moves)):
@@ -257,7 +262,7 @@ def main():
                 stops[kb] = val
     if rows:
         pd.DataFrame(rows).to_csv(TRADES, index=False)
-    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops}, open(STATE, "w"))
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops, "r375": True}, open(STATE, "w"))
     print("Pasada completada.")
 
 

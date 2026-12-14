@@ -18,7 +18,7 @@ Regla:
   bot paso de +0,40 a +0,82 R por operacion y de ratio 0,50 a 1,00.)
 
 Resultados (15 mercados, simulacion sin mirar el futuro): ~1.900 operaciones, +0,39 R de media (2020-hoy +0,67 R).
-Solo el 21 % de sus operaciones coincide con los bots de rupturas y de soportes. Riesgo: 5 € por operacion.
+Solo el 21 % de sus operaciones coincide con los bots de rupturas y de soportes. Riesgo: 2,5 € por operacion (0,25 % del saldo; dic. 2026, antes 5 €).
 
 Uso:
   python ob_bot.py              # una pasada
@@ -37,7 +37,8 @@ import pandas as pd
 import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
-RISK = 5.0
+RISK = 2.5    # dic. 2026: de 5 a 2,5 € (0,25 % del saldo). Junto con Soportes a 3,75 €: misma ganancia y peor caída de
+#              la cuenta de -42 % a -32 % (2011-hoy, riesgo en % del saldo).
 SKIP = {"IBEX 35", "DAX"}       # en estos dos el Order Block no ha funcionado en el backtest
 K, VALID, TRAIL_ATR, MAX_BARS = 2, 10, 8.0, 250
 ENTRY_MID = True          # entrada a mitad del Order Block (False = en el borde, como antes)
@@ -202,10 +203,13 @@ def main():
         sys.exit(0 if send("🧱 Prueba: el bot de Order Blocks (15 mercados) funciona.") else 1)
     first = not os.path.exists(STATE)
     st = json.load(open(STATE)) if not first else {"sent": [], "start": datetime.now(timezone.utc).isoformat()}
+    if not first and "r25" not in st and not a.backtest:
+        send("🧱 Ajuste (dic. 2026): el bot de Order Blocks pasa de 5 € a 2,5 € por operación (con el riesgo en % del saldo, "
+             "la cuenta gana casi lo mismo y su peor caída baja de -42 % a -32 % en el backtest).")
     start, sent, stops = pd.Timestamp(st["start"]), set(st["sent"]), dict(st.get("stops", {}))
     if first and not a.backtest:
         send("🧱 Bot de Order Blocks en marcha (simulado): retesteos de Order Blocks a favor de la tendencia semanal en "
-             "velas diarias, en 15 mercados, con stop dinámico y 5 € por operación. Te avisaré de cuándo poner "
+             "velas diarias, en 15 mercados, con stop dinámico y 2,5 € por operación. Te avisaré de cuándo poner "
              "y quitar cada orden limitada, de su ejecución y de su cierre, y de los stops que haya que mover.")
     rows, moves, allR = [], [], []
     cclosed = rb.coord_closed("ob")
@@ -265,8 +269,8 @@ def main():
     if a.backtest:
         b = pd.DataFrame(allR, columns=["t", "R"])
         for lab, x in [("todo el historico", b), ("2020-hoy", b[b.t >= pd.Timestamp("2020-01-01", tz="UTC")])]:
-            print("%s: %d operaciones, media %+.2f R, total %+.0f € con 5 € por operacion" % (
-                lab, len(x), x.R.mean(), x.R.sum() * RISK))
+            print("%s: %d operaciones, media %+.2f R, total %+.0f € con %g € por operacion" % (
+                lab, len(x), x.R.mean(), x.R.sum() * RISK, RISK))
         return
     if moves:
         if _ent("🔧 Actualiza tus stops (Order Blocks, simulado):\n" + "\n".join(m[1] for m in moves)):
@@ -274,7 +278,7 @@ def main():
                 stops[kb] = val
     if rows:
         pd.DataFrame(rows).to_csv(TRADES, index=False)
-    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops}, open(STATE, "w"))
+    json.dump({"sent": sorted(sent)[-3000:], "start": st["start"], "stops": stops, "r25": True}, open(STATE, "w"))
     print("Pasada completada.")
 
 

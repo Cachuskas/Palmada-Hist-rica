@@ -3,7 +3,7 @@ CUENTA VIRTUAL + RESUMEN DIARIO de todos los bots -> Telegram (sobre las 23:00 d
 
 Lleva una cuenta simulada que empieza con 1.000 € el dia que se pone en marcha y le suma o resta el resultado
 en euros de cada operacion que cierran los bots, con el mismo riesgo que dicen sus avisos (dic. 2026: en % del saldo; ver cuenta.py):
-  Rupturas S1/S5 (2,5 € o 7,5 € con confluencia), Soportes (5 €), Order Blocks (5 €), 52 semanas (5 €)
+  Rupturas S1/S5 (2,5 € o 7,5 € con confluencia), Soportes (3,75 €), Order Blocks (2,5 €), 52 semanas (5 €)
   (en S1, Soportes, OB y 52 semanas: x2 con cruce de EMAs 12/26 reciente, x0,8 sin el),
   Rebotes RSI(2) (15 €), Kevin/impulsos (10 €), Pullback, Retesteo, RSI 3 y Pullback + RSI 3 (5 €), Fed → Oro (10 €) y Criptos 4h S1, S2, S4 y S5 (5 €).
 Solo cuentan las operaciones cuya senal es posterior al inicio de la cuenta. No opera nada: todo es simulado.
