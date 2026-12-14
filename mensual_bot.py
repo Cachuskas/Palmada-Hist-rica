@@ -49,6 +49,9 @@ def weekly(d):
     return w
 
 
+LOOSE_RB, LOOSE_MB = (3.0, 6.0), None   # dic. 2026: S1/S5 al ir +3R el stop dinamico pasa de 3 a 6 ATR. None = sin cambio
+
+
 def run(mkt, d, cost):
     """{estrategia: (operaciones, señal pendiente, ATR del trailing)} en velas mensuales, ya sin ventas en índices/acciones."""
     w = weekly(d)
@@ -56,12 +59,12 @@ def run(mkt, d, cost):
     up, dn = w.close > e, w.close < e
     out = {}
     for name, keys, rr, am, _ in rb.STRATS:
-        tr, pend = rb.trail_engine(w, up, dn, pb.signal(w, keys), am, WARM, cost, LONG_ONLY_ALL)
+        tr, pend = rb.trail_engine(w, up, dn, pb.signal(w, keys), am, WARM, cost, LONG_ONLY_ALL, loose=LOOSE_RB)
         out[name[:2]] = (tr, pend, rb.TRAIL_ATR, am)
     old = mb.LOOK
     try:
         mb.LOOK = LOOK_W
-        tr, pend = mb.engine(w, cost, long_only=LONG_ONLY_ALL)
+        tr, pend = mb.engine(w, cost, long_only=LONG_ONLY_ALL, loose=LOOSE_MB)
     finally:
         mb.LOOK = old
     out["12m"] = (tr, pend, mb.TRAIL_ATR, mb.SL_ATR)
@@ -87,8 +90,8 @@ def msg_signal(mkt, icon, strat, p, trail, am):
         "Señal: %s a mercado en la próxima apertura (%s)" % (lado, "ya, la cripto no cierra" if cripto else "el primer día de mercado del mes"),
         "Estrategia: %s, con la mes ya cerrado." % NAMES[strat],
         "SL inicial ≈ %s (%g ATR mensual; a %s del cierre mensual %s)" % (num(stop), am, num(dist), num(p["ref_price"])),
-        "Sin TP: stop dinámico a %s (%g ATR mensual) del mejor cierre mensual. Te aviso cada mes si hay que "
-        "moverlo." % (num(trail * p["atr"]), trail),
+        "Sin TP: stop dinámico a %s (%g ATR mensual) del mejor cierre mensual%s. Te aviso cada mes si hay que "
+        "moverlo." % (num(trail * p["atr"]), trail, " (a 6 ATR cuando vaya +3R)" if trail == rb.TRAIL_ATR and LOOSE_RB else ""),
         rb.size_line(mkt, dist, p["ref_price"], RISK),
         "",
         "Por qué: en mensual tus estrategias pillan las tendencias muy largas (de meses o años). Acierta ~4 de cada 10 y las "

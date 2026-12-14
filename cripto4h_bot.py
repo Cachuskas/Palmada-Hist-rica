@@ -67,6 +67,9 @@ def h4(symbol, days=DAYS):
     return d
 
 
+RADGE_LOOSE, LOOSE_52 = None, None   # (R, ATR): al ir +R el stop dinamico pasa a ATR. None = sin cambio
+
+
 def radge(d, cost=COST):
     """Ruptura de Bollinger (100 velas, 3 desviaciones), solo compras, con stop dinamico."""
     o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
@@ -90,7 +93,8 @@ def radge(d, cost=COST):
                 break
             best = max(best, c[j])
             if not np.isnan(a[j]):
-                stop = max(stop, best - RADGE_TRAIL * a[j])
+                tr_ = RADGE_LOOSE[1] if (RADGE_LOOSE and best - entry >= RADGE_LOOSE[0] * risk) else RADGE_TRAIL
+                stop = max(stop, best - tr_ * a[j])
             if j - i >= RADGE_MAX:
                 ex, why = c[j], "tiempo máximo"
                 break
@@ -160,7 +164,7 @@ def all_trades(d, d1=None):
         mb.LOOK = LOOK_52
         res["52s"] = [dict(te=t["entry_bar"], tx=t["exit_bar"], entry=t["entry"], stop=t["stop"], status=t["status"],
                            R=t["R"], open_R=t.get("open_R"), dir=t["dir"], motivo=t.get("motivo"), key=t["signal_bar"])
-                      for t in mb.engine(d, COST)[0]]
+                      for t in mb.engine(d, COST, loose=LOOSE_52)[0]]
     finally:
         mb.LOOK = old
     res["Radge"] = [dict(te=t["entry_bar"], tx=t["exit_bar"], entry=t["entry"], stop=t["stop"], status=t["status"],

@@ -116,6 +116,9 @@ def signal(d, keys):
 
 
 # ------------------------------------------------------------------ motor (misma logica que bt.run_backtest)
+LOOSE = (3.0, 4.5)   # dic. 2026: al ir +3R el stop dinamico pasa de 3 a 4,5 ATR
+
+
 def simulate(d, up, down, sg, rr, am, start_idx, warmup, fee=FEE, slip=SLIP, hold=HOLD, trail=TRAIL_ATR):
     """Devuelve (operaciones, señal_pendiente). Una sola posicion a la vez, como en el backtest.
     Entrada en la apertura de la vela siguiente a la señal. Stop inicial a am ATR; SIN objetivo fijo (rr ya no se usa):
@@ -150,7 +153,8 @@ def simulate(d, up, down, sg, rr, am, start_idx, warmup, fee=FEE, slip=SLIP, hol
                 why = "stop dinámico" if (stop - init) * dr > 1e-12 else "stop"
                 break
             best = max(best, c[t]) if dr == 1 else min(best, c[t])
-            new = best - dr * trail * a[t]
+            tr_ = LOOSE[1] if (LOOSE and (best - entry) * dr >= LOOSE[0] * risk) else trail
+            new = best - dr * tr_ * a[t]
             stop = max(stop, new) if dr == 1 else min(stop, new)
         if k is None:
             if e + hold <= n:                         # tiempo maximo cumplido

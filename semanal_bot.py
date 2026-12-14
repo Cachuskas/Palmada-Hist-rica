@@ -50,6 +50,9 @@ def weekly(d):
     return w
 
 
+LOOSE_RB, LOOSE_MB = None, None   # (R, ATR): al ir +R el stop dinamico pasa a ATR. None = sin cambio
+
+
 def run(mkt, d, cost):
     """{estrategia: (operaciones, señal pendiente, ATR del trailing)} en velas semanales, ya sin ventas en índices/acciones."""
     w = weekly(d)
@@ -57,12 +60,12 @@ def run(mkt, d, cost):
     up, dn = w.close > e, w.close < e
     out = {}
     for name, keys, rr, am, _ in rb.STRATS:
-        tr, pend = rb.trail_engine(w, up, dn, pb.signal(w, keys), am, WARM, cost, LONG_ONLY_ALL)
+        tr, pend = rb.trail_engine(w, up, dn, pb.signal(w, keys), am, WARM, cost, LONG_ONLY_ALL, loose=LOOSE_RB)
         out[name[:2]] = (tr, pend, rb.TRAIL_ATR, am)
     old = mb.LOOK
     try:
         mb.LOOK = LOOK_W
-        tr, pend = mb.engine(w, cost, long_only=LONG_ONLY_ALL)
+        tr, pend = mb.engine(w, cost, long_only=LONG_ONLY_ALL, loose=LOOSE_MB)
     finally:
         mb.LOOK = old
     out["52s"] = (tr, pend, mb.TRAIL_ATR, mb.SL_ATR)
