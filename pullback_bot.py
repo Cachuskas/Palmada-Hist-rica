@@ -46,6 +46,7 @@ SKIP = set()
 PB_ATR, PB_LOOK = 3.0, 20                   # pullback: caida en ATR desde el maximo cierre de 20 velas
 RT_LOOK, RT_WIN = 55, 20                    # retesteo: maximo de 55 dias, hasta 20 velas despues de romperlo
 SL_BARS, BUF, TRAIL_ATR, MAX_BARS = 3, 0.0, 8.0, 250
+LOOSE_R, LOOSE_ATR = 5.0, 12.0     # al ir +5R, el stop dinamico pasa de 8 a 12 ATR
 RSI_N, RSI_MAX, RSI_SL_BARS = 3, 10, 10
 SKIP_GAP_RSI = True        # "RSI 3": RSI(3) por debajo de 10, SL en el minimo de 10 velas
 STATE, TRADES = "pullback_state.json", "pullback_trades.csv"
@@ -104,7 +105,8 @@ def engine(d, cost, kind="Pullback"):
                 pos = None
                 continue
             s["_best"] = max(s["_best"], c[t])
-            s["cur_stop"] = max(s["cur_stop"], s["_best"] - TRAIL_ATR * a[t])
+            tr_ = LOOSE_ATR if s["_best"] >= s["entry"] + LOOSE_R * s["risk"] else TRAIL_ATR   # dic. 2026: deja correr las grandes
+            s["cur_stop"] = max(s["cur_stop"], s["_best"] - tr_ * a[t])
             s["open_R"] = (c[t] - s["entry"]) / s["risk"]
             if t - s["_e"] + 1 >= MAX_BARS:
                 s.update(status="cerrada", exit_bar=idx[t], R=(c[t] - s["entry"]) / s["risk"] - 2 * cost * s["entry"] / s["risk"],
@@ -152,7 +154,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
         "Señal: 🟢 COMPRA a mercado en la próxima apertura",
         why_line,
         "SL inicial %s (a %s del cierre %s)" % (num(p["stop_ref"]), num(dist), num(p["ref_price"])),
-        "Sin TP: stop dinámico a %s (%g ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
+        "Sin TP: stop dinámico a %s (%g ATR) del mejor cierre (a 12 ATR cuando vaya +5R); o trailing de MT5 a unos %s puntos." % (
             num(TRAIL_ATR * p["atr"]), TRAIL_ATR, num(TRAIL_ATR * p["atr"], 0)),
         size_line(mkt, dist, p["ref_price"], risk),
     ] + ([

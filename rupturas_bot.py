@@ -219,9 +219,10 @@ def from_csv(path):
 
 
 TRAIL_ATR, MAX_BARS = 3.0, 120
+LOOSE_D = (3.0, 6.0)   # dic. 2026: en el DIARIO, al ir +3R el stop dinamico pasa de 3 a 6 ATR (deja correr las grandes)
 
 
-def trail_engine(d, up, down, sg, am, warm, cost, long_only=False):
+def trail_engine(d, up, down, sg, am, warm, cost, long_only=False, loose=None):
     """Entrada en la apertura siguiente a la senal. SL inicial = am ATR. Sin TP: el SL persigue al precio a 3 ATR
     del cierre mas favorable (solo se mueve a favor). Maximo 120 velas. Una operacion a la vez.
     Devuelve (operaciones, senal_pendiente)."""
@@ -246,7 +247,8 @@ def trail_engine(d, up, down, sg, am, warm, cost, long_only=False):
                 why = "stop dinámico" if (stop - (entry - dirn * risk)) * dirn > 1e-9 else "stop inicial"
                 break
             best = max(best, c[t]) if dirn == 1 else min(best, c[t])
-            new = best - dirn * TRAIL_ATR * a[t]
+            tr_ = loose[1] if (loose and (best - entry) * dirn >= loose[0] * risk) else TRAIL_ATR
+            new = best - dirn * tr_ * a[t]
             stop = max(stop, new) if dirn == 1 else min(stop, new)
         t_ = dict(signal_bar=idx[i], entry_bar=idx[e], dir=dirn, entry=entry, stop=entry - dirn * risk,
                   cur_stop=stop, risk=risk, atr=a[i], status="abierta", exit_bar=None, R=None, motivo=None,
@@ -270,7 +272,7 @@ def run(raw, cost):
     res = {}
     for name, keys, rr, am, _ in STRATS:
         sg = pb.signal(d, keys)
-        res[name] = trail_engine(d, up, down, sg, am, warm, cost) + (rr, am)
+        res[name] = trail_engine(d, up, down, sg, am, warm, cost, loose=LOOSE_D) + (rr, am)
     return d, res, conf
 
 
@@ -356,7 +358,7 @@ def msg_signal(mkt, icon, strat, p, rr, conf=False, mult=1.0):
         "Señal %s: %s a mercado en la próxima apertura" % (strat.split()[0], lado),
         "SL inicial a %s de tu precio de entrada (referencia con el cierre %s: SL ≈ %s)" % (
             num(dist), num(ref), num(ref - p["dir"] * dist)),
-        "Sin TP: stop dinámico a %s (3 ATR) del mejor cierre. Te avisaré cuando haya que moverlo," % num(3 * p["atr"]),
+        "Sin TP: stop dinámico a %s (3 ATR) del mejor cierre (a 6 ATR cuando vaya +3R). Te avisaré cuando haya que moverlo," % num(3 * p["atr"]),
         "o usa el trailing stop de MT5 a unos %s puntos." % num(3 * p["atr"], 0),
         size_line(mkt, dist, ref, risk),
         "",

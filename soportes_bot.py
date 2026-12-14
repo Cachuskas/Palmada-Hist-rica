@@ -40,6 +40,7 @@ import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK = 5.0
 KP, LOOKBACK_PIV, TOL, TRAIL_ATR, MAX_BARS = 3, 80, 1.0, 8.0, 250
+LOOSE_R, LOOSE_ATR = 5.0, 12.0     # al ir +5R, el stop dinamico pasa de 8 a 12 ATR
 RETEST_WIN, PROX, STOP_ATR = 20, 0.1, 0.1
 STATE, TRADES = "soportes_state.json", "soportes_trades.csv"
 num, send, size_line = rb.num, rb.send, rb.size_line
@@ -94,7 +95,8 @@ def engine(d, cost):
                 pos = None
                 continue
             s["_best"] = max(s["_best"], c[i])
-            s["cur_stop"] = max(s["cur_stop"], s["_best"] - TRAIL_ATR * a[i])
+            tr_ = LOOSE_ATR if s["_best"] >= s["entry"] + LOOSE_R * s["risk"] else TRAIL_ATR   # dic. 2026: deja correr las grandes
+            s["cur_stop"] = max(s["cur_stop"], s["_best"] - tr_ * a[i])
             s["open_R"] = (c[i] - s["entry"]) / s["risk"]
             if i - s["_e"] + 1 >= MAX_BARS:
                 s.update(status="cerrada", exit_bar=idx[i], R=(c[i] - s["entry"]) / s["risk"] - 2 * cost * s["entry"] / s["risk"],
@@ -150,7 +152,7 @@ def msg_signal(mkt, icon, p, mult=1.0):
             "resistencia" if p["dir"] == 1 else "zona de soporte", num(p["level"]), "por encima" if p["dir"] == 1 else "por debajo"),
         "SL inicial ≈ %s (0,1 ATR por debajo del nivel; a %s del cierre %s)" % (
             num(p["stop_ref"]), num(dist), num(p["ref_price"])),
-        "Sin TP: stop dinámico a %s (%s ATR) del mejor cierre; o trailing de MT5 a unos %s puntos." % (
+        "Sin TP: stop dinámico a %s (%s ATR) del mejor cierre (a 12 ATR cuando vaya +5R); o trailing de MT5 a unos %s puntos." % (
             num(TRAIL_ATR * p["atr"]), num(TRAIL_ATR, 0), num(TRAIL_ATR * p["atr"], 0)),
         size_line(mkt, dist, p["ref_price"], risk),
         "",
