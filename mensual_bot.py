@@ -157,11 +157,10 @@ def main():
                               atr=t["atr"])
                     if rb.ssend(msg_signal(mkt, icon, strat, p_, trail, am), rb.nota_nueva(icon, mkt, "Mensual " + strat, t["dir"], RISK, "ya ha entrado")):
                         sent.add("s|" + kb)
-                if "e|" + kb not in sent and rb.ssend("📅 %s %s · Mensual %s · ✅ Entrada simulada a %s (apertura "
-                                                   "del %s). SL inicial %s · sin TP (stop dinámico mensual)." % (
-                                                       icon, mkt, strat, num(t["entry"]),
-                                                       (t["entry_bar"] - pd.offsets.MonthBegin(1)).strftime("%m/%Y"),
-                                                       num(t["stop"])), None):
+                if "e|" + kb not in sent and rb.send(rb.entrada(
+                        icon, mkt, "Mensual " + strat, t["dir"], t["entry"],
+                        "en la apertura del mes %s" % (t["entry_bar"] - pd.offsets.MonthBegin(1)).strftime("%m/%Y"),
+                        t["stop"], "sin objetivo fijo (stop dinámico mensual: deja correr la ganancia)", RISK)):
                     sent.add("e|" + kb)
                 if kb in cclosed:          # el coordinador ya te mandó cerrarla
                     stops.pop(kb, None)

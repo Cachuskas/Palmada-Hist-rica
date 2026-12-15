@@ -322,6 +322,42 @@ def nota_cerrada(icon, mkt, bot, dirn, R, risk=None, motivo=None):
         ("%+.2f" % R).replace(".", ","), eur)
 
 
+_DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+
+def hora_entrada(cuando, intradia=False):
+    """Cuándo entró. En velas de horas (cripto): día y hora de Madrid. En velas diarias: el día de la apertura."""
+    if isinstance(cuando, str):
+        return cuando
+    t = pd.Timestamp(cuando)
+    if intradia:
+        m = (t.tz_localize("UTC") if t.tzinfo is None else t).tz_convert("Europe/Madrid")
+        return "el %s %s a las %s (hora de Madrid)" % (_DIAS[m.dayofweek], m.strftime("%d/%m"), m.strftime("%H:%M"))
+    return "en la apertura del %s %s" % (_DIAS[t.dayofweek], t.strftime("%d/%m"))
+
+
+def entrada(icon, mkt, bot, dirn, precio, cuando, sl, tp=None, risk=None, intradia=False, extra=None):
+    """Aviso de entrada (dic. 2026, se manda también en modo sencillo): cuándo entró, a qué precio, SL y TP."""
+    risk = risk * CRECE if risk else risk
+    L = ["✅ Entrada en tu cuenta virtual: %s de %s %s · %s" % (_lado(dirn), icon, mkt, bot),
+         "🕐 Entró %s a ~%s" % (hora_entrada(cuando, intradia), num(precio)),
+         "🛑 SL: %s" % num(sl),
+         "🎯 TP: %s" % (num(tp) if isinstance(tp, (int, float, np.floating)) else
+                        (tp or "sin objetivo fijo (stop dinámico: se mueve a tu favor y deja correr la ganancia)"))]
+    if risk:
+        L.append("💶 Riesgo: %s €" % num(risk, 2 if risk < 2 else 1))
+    if extra:
+        L.append(extra)
+    if intradia and not isinstance(cuando, str):
+        t = pd.Timestamp(cuando)
+        t = t.tz_localize("UTC") if t.tzinfo is None else t
+        mins = int((pd.Timestamp.now(tz="UTC") - t).total_seconds() // 60)
+        if mins >= 15:
+            L.append("⏱️ Este aviso llega %s después de la entrada (GitHub va con retraso)" % (
+                "%d min" % mins if mins < 120 else "%d h %02d min" % (mins // 60, mins % 60)))
+    return "\n".join(L)
+
+
 def ssend(full, short):
     """Manda la alerta larga, o en modo sencillo la corta (None = nada, pero se da por avisada)."""
     if SIMPLE:
@@ -473,7 +509,8 @@ def main():
                     if ssend(msg_signal(mkt, icon, strat, p_, rr, tc, tm),
                              nota_nueva(icon, mkt, "Rupturas " + strat[:2], t["dir"], risk_for(strat, tc, tm), "ya ha entrado")):
                         sent.add("s|" + kb)
-                if "e|" + kb not in sent and ssend(msg_entry(mkt, icon, strat, t), None):
+                if "e|" + kb not in sent and send(entrada(icon, mkt, "Rupturas " + strat[:2], t["dir"], t["entry"], t["entry_bar"],
+                                                          t["stop"], None, risk_for(strat, tc, tm))):
                     sent.add("e|" + kb)
                 if kb in cclosed:          # el coordinador ya te mandó cerrarla
                     stops.pop(kb, None)

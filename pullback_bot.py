@@ -266,9 +266,8 @@ def main():
                     if rb.ssend(msg_signal(mkt, ic + " " + icon, p_, tm),
                                 rb.nota_nueva(icon, mkt, kind, 1, RISK * tm, "ya ha entrado")):
                         sent.add("s|" + kb)
-                if "e|" + kb not in sent and _ent("%s %s · %s ✅ Entrada simulada a %s (apertura del %s). SL inicial %s · "
-                                                   "sin TP (stop dinámico)." % (icon, mkt, kind, num(t["entry"]),
-                                                                                  t["entry_bar"].strftime("%d/%m"), num(t["stop"]))):
+                if "e|" + kb not in sent and rb.send(rb.entrada(icon, mkt, kind, 1, t["entry"], t["entry_bar"], t["stop"],
+                                                                None, RISK * tm)):
                     sent.add("e|" + kb)
                 if kb in cclosed:          # el coordinador ya te mandó cerrarla
                     stops.pop(kb, None)

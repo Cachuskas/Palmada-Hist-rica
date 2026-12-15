@@ -244,7 +244,10 @@ def main():
                     continue
                 kb = "%s|%s|%s" % (name, strat, pd.Timestamp(t["key"]).strftime("%Y-%m-%d %H"))
                 bot = "Cripto 4h " + strat
-                if "e|" + kb not in sent and send(rb.nota_nueva(icon, name, bot, t["dir"], RISK[strat], "ha entrado")):
+                if "e|" + kb not in sent and send(rb.entrada(
+                        icon, name, bot, t["dir"], t["entry"], t["te"], t["stop"],
+                        "sin objetivo fijo (se cierra cuando las medias se cruzan al revés)" if strat == "EMA" else None,
+                        RISK[strat], intradia=True)):
                     sent.add("e|" + kb)
                 if t["status"] == "cerrada" and "c|" + kb not in sent and send(
                         rb.nota_cerrada(icon, name, bot, t["dir"], t["R"], RISK[strat], t["motivo"])):
