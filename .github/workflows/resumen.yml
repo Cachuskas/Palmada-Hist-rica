@@ -14,7 +14,7 @@ on:
         description: "Mandar el resumen ahora aunque ya se haya mandado hoy"
         type: boolean
         default: false
-
+        
 permissions:
   contents: write
 
