@@ -186,7 +186,8 @@ def _ent(full):
 
 
 def _fill(s, mkt, icon, risk, full):
-    return rb.ssend(full, rb.nota_nueva(icon, mkt, "Order Blocks", s["dir"], risk, "orden ejecutada"))
+    """Orden ejecutada (dic. 2026: con hora, precio, SL y TP también en modo sencillo)."""
+    return rb.send(rb.entrada(icon, mkt, "Order Blocks", s["dir"], s["entry"], s["fill_bar"], s["stop"], None, risk))
 
 
 def _clo(s, mkt, icon, risk, full):

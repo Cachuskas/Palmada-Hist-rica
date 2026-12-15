@@ -137,6 +137,13 @@ def main():
         ev.append((f"sig|{p['estrategia']}|{p['activo']}|{p['signal_bar']}", signal_msg(p) if not SIMPLE else
                    f"📒 Nueva operación en tu cuenta virtual: {'🟢 compra' if p['dir'] == 1 else '🔴 venta'} de "
                    f"{p['activo'].split('/')[0]} · Criptos 4h {p['estrategia'].split()[0]} · riesgo {RISK_EUR:g} € · entra ya."))
+    for r in df.sort_values("entry_bar").itertuples() if len(df) else []:   # dic. 2026: aviso de entrada con hora, SL y TP
+        import rupturas_bot as rb
+        extra = ("🛑 SL dinámico ahora: %s" % rb.num(r.cur_stop)) if r.status == "abierta" and abs(r.cur_stop - r.stop) > 1e-9 else None
+        ev.append((f"ent|{r.estrategia}|{r.activo}|{r.entry_bar}", rb.entrada(
+            "🪙", r.activo.split("/")[0], "Criptos 4h " + r.estrategia.split()[0], r.dir, r.entry, r.entry_bar, r.stop,
+            "sin objetivo fijo (stop dinámico a %g ATR del mejor cierre; máximo %d días)" % (pb.TRAIL_ATR, pb.HOLD // 6),
+            RISK_EUR, intradia=True, extra=extra)))
     for r in cl.sort_values("exit_bar").itertuples() if len(cl) else []:
         ev.append((f"close|{r.estrategia}|{r.activo}|{r.entry_bar}", close_msg(r) if not SIMPLE else
                    f"📒 {'🎯' if r.R > 0 else '🛑'} Cerrada en tu cuenta virtual: {r.lado} de {r.activo.split('/')[0]} · "
@@ -144,7 +151,7 @@ def main():
                    + f"{r.R * RISK_EUR:+.2f}".replace(".", ",") + " €."))
     if first_run:                                 # no inundar con el pasado: lo ya cerrado se da por avisado
         for k, _ in ev:
-            if k.startswith("close|"):
+            if k.startswith(("close|", "ent|")):
                 sent.add(k)
         send(f"Avisos activados. Simulado desde {paper_start:%d-%m-%Y %H:%M} UTC con 4 estrategias (S1, S2, S4 y S5) en BTC, ETH y SOL (velas H4). "
              "Te avisare de cada señal, de cada cierre y mandare un resumen diario.")

@@ -411,8 +411,9 @@ def _ksend(kind, s, g):
         return send(msg_kevin(kind, s, g))
     lado = "🟢 compra" if s["up"] else "🔴 venta"
     if kind == "fill":
-        return send("📒 Nueva operación en tu cuenta virtual: %s de %s %s · Kevin · riesgo 10 € · orden ejecutada." % (
-            lado, g["icon"], g["name"]))
+        import rupturas_bot as rb   # aviso de entrada con hora, precio, SL y TP (dic. 2026)
+        return send(rb.entrada(g["icon"], g["name"], "Kevin", 1 if s["up"] else -1, s["entry"], s["fill"], s["stop"],
+                               float(s["tp"]), 10.0))
     if kind == "close":
         return send("📒 %s Cerrada en tu cuenta virtual: %s de %s %s · Kevin (%s): %s R ≈ %s €." % (
             "🎯" if s["R"] > 0 else "🛑", lado, g["icon"], g["name"], s["why"], ("%+.2f" % s["R"]).replace(".", ","),

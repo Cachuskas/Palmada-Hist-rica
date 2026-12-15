@@ -98,10 +98,13 @@ def units_line(mkt, N, price):
     return rb.size_line(mkt, STOP_N * N, price, RISK_UNIT).replace("arriesgar 1,2 €", "arriesgar 1,25 €")
 
 
-def _usend(j, t, mkt, icon, full):
-    """Modo sencillo: solo se avisa la 1ª unidad (nueva operación); las siguientes las apunta la cuenta virtual."""
-    return rb.ssend(full, rb.nota_nueva(icon, mkt, "Tortuga", t["dir"], RISK_UNIT,
-                                        "ha entrado (puede añadir hasta 4 unidades si sigue a favor)") if j == 0 else None)
+def _usend(j, t, mkt, icon, full, ud=None, up=None, sl=None):
+    """Cada unidad que entra, con su hora, precio, SL (el de todas) y TP (dic. 2026: también en modo sencillo)."""
+    if ud is None:
+        return rb.ssend(full, None)
+    return rb.send(rb.entrada(icon, mkt, "Tortuga (unidad %d de %d)" % (j + 1, MAX_UNITS), t["dir"], up, ud, sl,
+                              "sin objetivo fijo (sale al romper el canal contrario o al tocar el SL)", RISK_UNIT,
+                              extra="🐢 Puede añadir hasta %d unidades si sigue a favor; el SL vale para todas" % MAX_UNITS))
 
 
 def _csend(t, mkt, icon, full):
@@ -149,7 +152,7 @@ def main():
                 ku = "u%d|%s" % (j + 1, kb)
                 if ku not in sent and _usend(j, t, mkt, icon, "%s %s · 🐢 ✅ Unidad %d/%d %s ejecutada a %s (%s). Stop de TODAS → %s." % (
                         icon, mkt, j + 1, MAX_UNITS, "compra" if t["dir"] == 1 else "venta", num(up),
-                        ud.strftime("%d/%m"), num(up - t["dir"] * STOP_N * t["N"]))):
+                        ud.strftime("%d/%m"), num(up - t["dir"] * STOP_N * t["N"])), ud, up, up - t["dir"] * STOP_N * t["N"]):
                     sent.add(ku)
             if t["status"] == "cerrada":
                 kc = "c|" + kb

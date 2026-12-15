@@ -212,9 +212,10 @@ def main():
                           sma5=t["sma5_now"])
                 if rb.ssend(msg_signal(mkt, icon, stock, p_), rb.nota_nueva(icon, mkt, "Rebotes RSI2", 1, None, "ya ha entrado")):
                     sent.add("s|" + kb)
-            if "e|" + kb not in sent and _ent("%s %s · ✅ Entrada simulada (rebote) a %s, apertura del %s. Stop de "
-                                               "seguridad %s." % (icon, mkt, num(t["entry"]),
-                                                                  t["entry_bar"].strftime("%d/%m"), num(t["stop"]))):
+            if "e|" + kb not in sent and rb.send(rb.entrada(icon, mkt, "Rebotes RSI2", 1, t["entry"], t["entry_bar"], t["stop"],
+                                                            "sin objetivo fijo: se cierra cuando cierre por encima de su media "
+                                                            "de 5 días (como mucho 10 velas)",
+                                                            extra="💶 El tamaño te lo dice el resumen diario")):
                 sent.add("e|" + kb)
             if kb in cclosed:          # el coordinador ya te mandó cerrarla
                 continue

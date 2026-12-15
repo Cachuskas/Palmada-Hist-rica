@@ -225,9 +225,8 @@ def main():
                       atr=t["atr"])
             if rb.ssend(msg_signal(p_), rb.nota_nueva(ICON, MKT, "Fed → Oro", 1, RISK, "ya ha entrado")):
                 sent.add("s|" + kb)
-        if "e|" + kb not in sent and rb.ssend("%s %s · ✅ Entrada simulada a %s (apertura del %s). SL inicial %s · sin TP "
-                                              "(stop dinámico)." % (ICON, MKT, num(t["entry"]),
-                                                                    t["entry_bar"].strftime("%d/%m"), num(t["stop"])), None):
+        if "e|" + kb not in sent and rb.send(rb.entrada(ICON, MKT, "Fed → Oro", 1, t["entry"], t["entry_bar"], t["stop"],
+                                                        None, RISK)):
             sent.add("e|" + kb)
         if kb in cclosed:
             stops.pop(kb, None)
