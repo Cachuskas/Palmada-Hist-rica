@@ -2,8 +2,8 @@ name: Resumen diario y cuenta virtual
 
 on:
   schedule:
-    - cron: "7 22 * * *"    # 23:07 Madrid en invierno (22:07 UTC), despues de que los bots diarios hayan pasado
-    - cron: "47 22 * * *"   # reserva por si GitHub se salta la primera (no manda dos veces el mismo dia)
+    - cron: "3 18 * * *"    # 19:03 Madrid en invierno (18:03 UTC; en verano saldria a las 20:03). GitHub puede retrasarlo
+    - cron: "43 18 * * *"   # reserva por si GitHub se salta la primera (no manda dos veces el mismo dia)
   workflow_dispatch:
     inputs:
       prueba:
@@ -58,5 +58,4 @@ jobs:
             git pull --rebase && git push && exit 0
             sleep 5
           done
-          exi
-          t 1
+          exit 1
