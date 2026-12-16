@@ -1,0 +1,56 @@
+name: Conector Alpaca (cuenta de práctica)
+
+on:
+  schedule:
+    - cron: "23 * * * *"      # cada hora (la bolsa de EE. UU. solo se opera con el mercado abierto; la cripto siempre)
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Solo comprobar la conexión con Alpaca (manda un mensaje a Telegram)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: alpaca-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Pasada del conector
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+          ALPACA_MODO: ${{ vars.ALPACA_MODO || 'prueba' }}   # 'prueba' no manda órdenes; 'demo' opera en la cuenta de práctica
+        run: |
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python alpaca_sync.py --test
+          else
+            python alpaca_sync.py
+          fi
+      - name: Guardar el estado
+        run: |
+          git config user.name "alpaca-bot"
+          git config user.email "alpaca-bot@users.noreply.github.com"
+          for f in alpaca_state.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
+          git commit -m "alpaca $(date -u +%Y-%m-%d_%H:%M)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exit 1
