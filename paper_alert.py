@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -56,12 +57,26 @@ def send(text):
     token, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
         return True
+    import time
     try:
         for i in range(0, len(text), 3800):
             data = urllib.parse.urlencode({"chat_id": chat, "text": text[i:i + 3800], "disable_web_page_preview": "true"}).encode()
-            with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data), timeout=30) as r:
-                if r.status != 200:
-                    raise RuntimeError(f"HTTP {r.status}")
+            for intento in range(4):   # dic. 2026: si Telegram dice "demasiados mensajes seguidos" (429), espera y reintenta
+                time.sleep(1.1)        # ~1 mensaje por segundo en un mismo chat
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data), timeout=30) as r:
+                        if r.status != 200:
+                            raise RuntimeError(f"HTTP {r.status}")
+                    break
+                except urllib.error.HTTPError as ex:
+                    if ex.code != 429 or intento == 3:
+                        raise
+                    try:
+                        espera = int(json.loads(ex.read().decode())["parameters"]["retry_after"])
+                    except Exception:  # noqa: BLE001
+                        espera = 5
+                    print(f"  (Telegram pide esperar {espera} s)")
+                    time.sleep(min(espera, 60) + 1)
         return True
     except Exception as ex:                       # noqa: BLE001
         print(f"  (no pude enviar a Telegram: {str(ex)[:100]})")

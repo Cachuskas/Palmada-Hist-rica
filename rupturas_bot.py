@@ -27,6 +27,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -284,13 +285,27 @@ def send(text):
         print("  (faltan TELEGRAM_TOKEN o TELEGRAM_CHAT_ID: no se envia)")
         return False
     data = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
-    try:
-        with urllib.request.urlopen(urllib.request.Request(
-                "https://api.telegram.org/bot%s/sendMessage" % token, data=data), timeout=30) as r:
-            return r.status == 200
-    except Exception as ex:  # noqa: BLE001
-        print("  (no pude enviar a Telegram: %s)" % str(ex)[:100])
-        return False
+    for intento in range(4):   # dic. 2026: si Telegram dice "demasiados mensajes seguidos" (429), espera y reintenta
+        try:
+            time.sleep(1.1)        # Telegram admite ~1 mensaje por segundo en un mismo chat
+            with urllib.request.urlopen(urllib.request.Request(
+                    "https://api.telegram.org/bot%s/sendMessage" % token, data=data), timeout=30) as r:
+                return r.status == 200
+        except urllib.error.HTTPError as ex:
+            if ex.code == 429 and intento < 3:
+                try:
+                    espera = int(json.loads(ex.read().decode())["parameters"]["retry_after"])
+                except Exception:  # noqa: BLE001
+                    espera = 5
+                print("  (Telegram pide esperar %d s)" % espera)
+                time.sleep(min(espera, 60) + 1)
+                continue
+            print("  (no pude enviar a Telegram: %s)" % str(ex)[:100])
+            return False
+        except Exception as ex:  # noqa: BLE001
+            print("  (no pude enviar a Telegram: %s)" % str(ex)[:100])
+            return False
+    return False
 
 
 def num(x, dec=None):
