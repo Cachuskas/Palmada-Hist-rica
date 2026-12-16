@@ -521,6 +521,9 @@ def main():
         if (o["bot"], o["mercado"]) not in seen or any(o["mercado"] in e for e in errors):
             now_open[kb] = o                  # fallo de datos: no se avisa, se vuelve a mirar en la próxima pasada
             continue
+        if o.get("falta", 0) < 2:             # dic. 2026: Yahoo a veces da una vela diaria a medias (pasó con la plata
+            now_open[kb] = dict(o, falta=o.get("falta", 0) + 1)   # el 16/12): solo se avisa si falta 3 pasadas seguidas
+            continue
         msgs.append(("h|" + kb, "⚠️ Operación sin seguimiento: %s ya no aparece en ningún bot (ha cambiado la versión o "
                                 "los datos). Ningún bot te avisará de cerrarla: si la tienes abierta en la demo, "
                                 "ciérrala o gestiónala a mano." % o["txt"]))
