@@ -1,6 +1,19 @@
 {
  "start": "2026-12-16T14:39:30.951413+00:00",
- "lots": {},
+ "lots": {
+  "ORO|2026-12-16S": {
+   "symbol": "GLD",
+   "dir": -1,
+   "qty": 45,
+   "price": 332.849091,
+   "stop": 337.2,
+   "bot": "Order Blocks",
+   "mkt": "ORO",
+   "risk_usd": 200.0,
+   "opened": "2026-12-18T15:00:49.839177+00:00",
+   "stop_id": "966a8149-fc3d-433f-8637-8dbed72eb425"
+  }
+ },
  "closed": [],
  "miss": {},
  "skipped": [
