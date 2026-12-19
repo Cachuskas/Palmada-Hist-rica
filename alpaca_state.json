@@ -12,6 +12,18 @@
    "risk_usd": 200.0,
    "opened": "2026-12-18T15:00:49.839177+00:00",
    "stop_id": "966a8149-fc3d-433f-8637-8dbed72eb425"
+  },
+  "ETH|Tortuga|2026-12-18 20": {
+   "symbol": "ETH/USD",
+   "dir": 1,
+   "qty": 1.475745,
+   "price": 1546.4,
+   "stop": 1461.62,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "ETH",
+   "risk_usd": 124.93,
+   "opened": "2026-12-19T01:20:40.371751+00:00",
+   "stop_id": null
   }
  },
  "closed": [],
