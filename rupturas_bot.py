@@ -55,7 +55,8 @@ MARKETS = [  # nombre, simbolo Yahoo, coste por lado, cierre de la vela diaria r
     ("APPLE", "AAPL", 0.0005, pd.Timedelta(hours=6, minutes=35), "🍎"),
     ("AMAZON", "AMZN", 0.0005, pd.Timedelta(hours=6, minutes=35), "📦"),
     ("NVIDIA", "NVDA", 0.0005, pd.Timedelta(hours=6, minutes=35), "🟩"),
-    ("NIKKEI 225", "^N225", 0.00008, pd.Timedelta(hours=6, minutes=35), "🇯🇵"),   # 9:00-15:30 Tokio
+    # dic. 2026: NIKKEI 225 quitado. La apertura del índice en Yahoo es falsa (recoge solo ~40 % del hueco real
+    # frente al futuro), así que su beneficio en el backtest era casi todo irreal; sin él la cuenta real mejora.
     ("IBEX 35", "^IBEX", 0.00008, pd.Timedelta(hours=8, minutes=35), "🇪🇸"),      # 9:00-17:30 Madrid
     ("DAX", "^GDAXI", 0.00008, pd.Timedelta(hours=8, minutes=35), "🇩🇪"),         # 9:00-17:30 Fráncfort
 ]

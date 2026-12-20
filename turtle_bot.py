@@ -35,6 +35,12 @@ import rupturas_bot as rb
 import semaforo as sm  # semáforo 0-4 (solo informativo)
 
 RISK_UNIT, MAX_UNITS, ADD_N, STOP_N, IN_LB, OUT_LB, NEAR_N = 1.25, 4, 0.5, 2.0, 55, 20, 2.0
+OUT_LB_D = 30   # dic. 2026: la Tortuga DIARIA (solo compras) sale por el mínimo de 30 días en vez de 20. Re-ejecutando los
+# bots reales 1993-hoy: ratio de la cuenta 6,74 / 13,50 -> 6,82 / 13,82 (25 y 40 días también mejoran el periodo reciente).
+# El Cripto 4h (llama a engine sin long_only) sigue con OUT_LB = 20, que es con lo que está probado.
+STOP_N_C4 = 1.5   # dic. 2026: la Tortuga de CRIPTO 4h (engine sin long_only) pone el stop a 1,5 N en vez de 2 N. BTC 2017-hoy:
+#   +660 -> +945 R (mejor antes y después de 2022); últimos 2 años también mejor en ETH (+149 -> +231 R) y SOL (+88 -> +117 R).
+#   Con 1,25 y 1,75 también mejora. Mismo riesgo en € por unidad (la posición es algo mayor). La Tortuga diaria sigue en 2 N.
 LONG_ONLY_ALL = True      # la Tortuga diaria solo compra (el bot Cripto 4h llama a engine() sin esto)
 STATE, TRADES = "turtle_state.json", "turtle_trades.csv"
 num, send = rb.num, rb.send
@@ -49,8 +55,10 @@ def engine(d, cost, long_only=False):
     N = pd.Series(tr).rolling(20).mean().values
     H55 = pd.Series(h).rolling(IN_LB).max().shift(1).values
     L55 = pd.Series(l).rolling(IN_LB).min().shift(1).values
-    H20 = pd.Series(h).rolling(OUT_LB).max().shift(1).values
-    L20 = pd.Series(l).rolling(OUT_LB).min().shift(1).values
+    olb = OUT_LB_D if long_only else OUT_LB
+    sn = STOP_N if long_only else STOP_N_C4
+    H20 = pd.Series(h).rolling(olb).max().shift(1).values
+    L20 = pd.Series(l).rolling(olb).min().shift(1).values
     idx, out, i = d.index, [], 260
     while i < n:
         sg = 1 if h[i] > H55[i] else (-1 if l[i] < L55[i] and not long_only else 0)
@@ -60,7 +68,7 @@ def engine(d, cost, long_only=False):
         Nn = N[i]
         en = max(H55[i], o[i]) if sg == 1 else min(L55[i], o[i])
         units = [(idx[i], en)]
-        stop = en - sg * STOP_N * Nn
+        stop = en - sg * sn * Nn
         t_ = dict(start=idx[i], dir=sg, N=Nn, units=units, stop=stop, status="abierta", exit_bar=None,
                   exit_price=None, R=None, motivo=None)
         x = None
@@ -75,12 +83,12 @@ def engine(d, cost, long_only=False):
             while len(units) < MAX_UNITS and ((h[t] >= units[-1][1] + ADD_N * Nn) if sg == 1 else
                                               (l[t] <= units[-1][1] - ADD_N * Nn)):
                 units.append((idx[t], units[-1][1] + sg * ADD_N * Nn))
-                stop = units[-1][1] - sg * STOP_N * Nn
-        risk = STOP_N * Nn
+                stop = units[-1][1] - sg * sn * Nn
+        risk = sn * Nn
         if x is None:
             t_.update(units=units, stop=stop, open_R=sum((c[-1] - u) * sg for _, u in units) / risk)
             out.append(t_)
-            exit_lv = (l[n - OUT_LB:].min() if sg == 1 else h[n - OUT_LB:].max())
+            exit_lv = (l[n - olb:].min() if sg == 1 else h[n - olb:].max())
             plan = dict(inpos=True, dir=sg, N=Nn, units=len(units), stop=stop, exit=exit_lv,
                         add=(units[-1][1] + sg * ADD_N * Nn) if len(units) < MAX_UNITS else None,
                         protect=max(stop, exit_lv) if sg == 1 else min(stop, exit_lv), close=c[-1])

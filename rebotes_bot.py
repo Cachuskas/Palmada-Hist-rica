@@ -44,7 +44,7 @@ MARKETS = [  # nombre, simbolo Yahoo, coste por lado, cierre de la vela respecto
     ("DOW JONES", "^DJI", 0.00008, US, "📊", False),
     ("RUSSELL 2000", "^RUT", 0.00008, US, "📊", False),
     ("DAX", "^GDAXI", 0.00008, EU, "🇩🇪", False),
-    ("NIKKEI 225", "^N225", 0.00008, US, "🇯🇵", False),
+    # NIKKEI 225 quitado (dic. 2026): apertura del índice irreal en Yahoo.
     ("APPLE", "AAPL", 0.0005, US, "🍎", True),
     ("AMAZON", "AMZN", 0.0005, US, "📦", True),
     ("NVIDIA", "NVDA", 0.0005, US, "🟩", True),

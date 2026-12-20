@@ -45,6 +45,14 @@ ACCT_N, ACCT_MULT = 30, 0.25       # dic. 2026: x0,25 (antes x0,5)
 # 120 cuentas nuevas (una por trimestre desde 1996, 2 años cada una): el peor caso pasa de -1.050 € a -331 € y el 10 %
 # peor de -559 € a -208 €, a cambio de ganar un tercio menos. Se suma a las reglas E y F.
 CAPITAL, FRENO_PCT, FRENO_MULT = 1000.0, 0.10, 0.25
+# H) CRIPTO EN CALMA (dic. 2026): si el ATR (14 días) en % del precio de ese cripto está por debajo de CALM_Q veces su
+# mediana del último año (CALM_N días), las operaciones de los BOTS DE CRIPTO 4H van a CALM_MULT del riesgo. Son de
+# rupturas y tendencia: tras una compresión, las rupturas salen más limpias (R medio +1,81 en calma frente a +0,57;
+# en los bots diarios sobre cripto no hay diferencia y no se aplica). Backtest 2018-hoy (cuenta realista, sin Nikkei):
+# ratio ganancia/caída 2011-hoy de 17,31 a 19,02, peor caso -308 -> -304. Pasan 14 de 15 variantes vecinas
+# (umbral 0,6-1,0, x1,25 / x1,5 / x2). Solo hay 9 años de cripto: vigilarlo.
+CALM_Q, CALM_N, CALM_MULT = 0.8, 250, 1.5
+CRYPTO_SYM = {"ETH": "ETH-USD"}
 # Con E y A a x0,25 (sistema afinado, 1995-2010 / 2011-hoy): ratio de 4,00 / 8,53 a 6,42 / 11,62, peor caida de
 # -243 / -291 € a -130 / -173 €, gana un 15-19 % menos. Estable mirando 10-20 (E) y 30-50 (A) operaciones; x0 es peor.
 
@@ -140,7 +148,8 @@ TRIGGERS = {"Rupturas S1", "Rupturas S5", "Soportes", "52 semanas", "Order Block
 FILEBOT = {"Rupturas S1": "rupturas", "Rupturas S5": "rupturas", "Soportes": "soportes", "52 semanas": "max52",
            "Order Blocks": "ob", "Rebotes RSI2": "rebotes", "Pullback": "pullback", "Retesteo": "pullback", "RSI 3": "pullback", "Pullback + RSI 3": "pullback",
            "Semanal S1": "semanal", "Semanal S5": "semanal", "Semanal 52s": "semanal",
-           "Mensual S1": "mensual", "Mensual S5": "mensual", "Mensual 12m": "mensual", "Fed → Oro": "fed_oro"}
+           "Mensual S1": "mensual", "Mensual S5": "mensual", "Mensual 12m": "mensual", "Fed → Oro": "fed_oro",
+           "Divergencias": "divergencias"}
 
 
 def ts(x):
@@ -175,11 +184,12 @@ def build(start=None, cache=None, errors=None, acct_start=None):
                       entry=entry, stop=stop, status=status, R=R, open_R=open_R, base=base_eur, senal=ts(signal)))
 
     mods = {}
-    for name in ("soportes_bot", "ob_bot", "max52_bot", "rebotes_bot", "pullback_bot"):
+    for name in ("soportes_bot", "ob_bot", "max52_bot", "rebotes_bot", "pullback_bot", "divergencias_bot"):
         try:
             mods[name] = __import__(name)
         except Exception as e:  # noqa: BLE001
-            errors.append("%s no está en el repo (%s)" % (name, str(e)[:40]))
+            if name != "divergencias_bot" or not isinstance(e, ImportError):   # el de divergencias es opcional
+                errors.append("%s no está en el repo (%s)" % (name, str(e)[:40]))
     for mkt, sym, cost, ca, icon in rb.MARKETS:
         try:
             raw = get(sym, ca)
@@ -220,6 +230,19 @@ def build(start=None, cache=None, errors=None, acct_start=None):
                         day(pend["signal_bar"]) + DAY, None, None, None, "señal", None, None, 0.0, pend["signal_bar"])
             except Exception as e:  # noqa: BLE001
                 errors.append("%s %s: %s" % (lab, mkt, str(e)[:40]))
+        dvm = mods.get("divergencias_bot")   # dic. 2026: divergencias a favor de tendencia (5 €, sin cruce de EMAs)
+        if dvm and mkt not in getattr(dvm, "SKIP", set()):
+            try:
+                trades, pend = dvm.engine(raw, cost)
+                for t in trades:
+                    add("Divergencias", mkt, "%s|%s" % (mkt, t["signal_bar"].strftime("%Y-%m-%d")), t["dir"],
+                        day(t["entry_bar"]), t["exit_bar"] and day(t["exit_bar"]), t["entry"], t["stop"], t["status"],
+                        t["R"], t.get("open_R"), dvm.RISK, t["signal_bar"])
+                if pend:
+                    add("Divergencias", mkt, "%s|%s" % (mkt, pend["signal_bar"].strftime("%Y-%m-%d")), pend["dir"],
+                        day(pend["signal_bar"]) + DAY, None, None, None, "señal", None, None, 0.0, pend["signal_bar"])
+            except Exception as e:  # noqa: BLE001
+                errors.append("Divergencias %s: %s" % (mkt, str(e)[:40]))
         pbm = mods.get("pullback_bot")
         if pbm and mkt not in getattr(pbm, "SKIP", set()):
             for kind in pbm.KINDS:
@@ -384,6 +407,28 @@ def build(start=None, cache=None, errors=None, acct_start=None):
         q = trend[(trend.mercado == r.mercado) & (trend.te <= r.te) & (trend.tx > r.te)]
         df.at[i, "mult"] = REB_UP if len(q) else REB_DOWN
         df.at[i, "trend_by"] = q.bot.iloc[0] if len(q) else None
+    # H) cripto en calma: riesgo x CALM_MULT en los bots de cripto 4h
+    df["calma"] = False
+    for mkt in df.mercado.unique():
+        if mkt not in rb.CRYPTO and mkt not in CRYPTO_SYM:
+            continue
+        try:
+            sym, ca = next(((m[1], m[3]) for m in rb.MARKETS if m[0] == mkt), (CRYPTO_SYM.get(mkt), pd.Timedelta(hours=24)))
+            dd = get(sym, ca)
+            pc = dd.close.shift()
+            tr = pd.concat([dd.high - dd.low, (dd.high - pc).abs(), (dd.low - pc).abs()], axis=1).max(axis=1)
+            ap = tr.rolling(14).mean() / dd.close
+            rel = (ap / ap.rolling(CALM_N).median())
+            rel.index = rel.index.normalize()
+            rel = rel[~rel.index.duplicated(keep="last")].dropna()
+            idx = df.index[(df.mercado == mkt) & df.te.notna() & df.bot.str.startswith("Cripto")]
+            for i in idx:
+                prev = rel[rel.index < df.at[i, "te"].normalize()]
+                if len(prev) and prev.iloc[-1] < CALM_Q:
+                    df.at[i, "calma"] = True
+                    df.at[i, "mult"] = df.at[i, "mult"] * CALM_MULT
+        except Exception as e:  # noqa: BLE001
+            errors.append("Cripto en calma %s: %s" % (mkt, str(e)[:40]))
     # C) cierre si un bot diario abre en contra (incluye señales para mañana)
     trig = df[df.bot.isin(TRIGGERS) & df.status.isin(["abierta", "cerrada", "señal"])]
     events = []
