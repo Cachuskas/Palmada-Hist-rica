@@ -36,6 +36,18 @@
    "risk_usd": 249.88,
    "opened": "2026-12-20T13:10:05.333631+00:00",
    "stop_id": null
+  },
+  "SOL|Tortuga|2026-12-20 12": {
+   "symbol": "SOL/USD",
+   "dir": 1,
+   "qty": 61.985865,
+   "price": 60.132250611,
+   "stop": 58.12,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "SOL",
+   "risk_usd": 124.72,
+   "opened": "2026-12-20T17:17:15.154607+00:00",
+   "stop_id": null
   }
  },
  "closed": [],
