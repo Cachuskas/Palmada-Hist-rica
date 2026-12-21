@@ -25,18 +25,6 @@
    "opened": "2026-12-19T01:20:40.371751+00:00",
    "stop_id": null
   },
-  "ETH|EMA|2026-12-20 11": {
-   "symbol": "ETH/USD",
-   "dir": 1,
-   "qty": 4.575911,
-   "price": 1575.829255828,
-   "stop": 1521.28,
-   "bot": "Cripto4h EMA",
-   "mkt": "ETH",
-   "risk_usd": 249.88,
-   "opened": "2026-12-20T13:10:05.333631+00:00",
-   "stop_id": null
-  },
   "SOL|Tortuga|2026-12-20 12": {
    "symbol": "SOL/USD",
    "dir": 1,
@@ -50,7 +38,24 @@
    "stop_id": null
   }
  },
- "closed": [],
+ "closed": [
+  {
+   "symbol": "ETH/USD",
+   "dir": 1,
+   "qty": 4.575911,
+   "price": 1575.829255828,
+   "stop": 1521.28,
+   "bot": "Cripto4h EMA",
+   "mkt": "ETH",
+   "risk_usd": 249.88,
+   "opened": "2026-12-20T13:10:05.333631+00:00",
+   "stop_id": null,
+   "kb": "ETH|EMA|2026-12-20 11",
+   "close": 1505.938,
+   "pnl": -319.82,
+   "when": "2026-12-21T03:08:56.068413+00:00"
+  }
+ ],
  "miss": {},
  "skipped": [
   "SOL|52s|2026-12-16 12"
