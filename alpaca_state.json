@@ -36,6 +36,18 @@
    "risk_usd": 124.72,
    "opened": "2026-12-20T17:17:15.154607+00:00",
    "stop_id": null
+  },
+  "IBEX 35|2026-12-18": {
+   "symbol": "EWP",
+   "dir": 1,
+   "qty": 96,
+   "price": 54.64,
+   "stop": 53.87,
+   "bot": "Soportes",
+   "mkt": "IBEX 35",
+   "risk_usd": 74.56,
+   "opened": "2026-12-21T17:03:19.147540+00:00",
+   "stop_id": "f7ee80a7-faec-4cf7-8b0f-bc55a445f32f"
   }
  },
  "closed": [
