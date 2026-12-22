@@ -70,6 +70,9 @@
  ],
  "miss": {},
  "skipped": [
-  "SOL|52s|2026-12-16 12"
+  "SOL|52s|2026-12-16 12",
+  "S1 Ruptura ATR RR3 stop1|ETH/USDT|2026-12-22 08:00:00+00:00",
+  "S2 Donchian+ATR RR3 stop3|ETH/USDT|2026-12-22 08:00:00+00:00",
+  "S4 Ruptura ATR RR3 stop3|ETH/USDT|2026-12-22 08:00:00+00:00"
  ]
 }
