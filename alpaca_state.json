@@ -60,6 +60,18 @@
    "risk_usd": 31.17,
    "opened": "2026-12-23T01:28:16.185797+00:00",
    "stop_id": null
+  },
+  "ETH|EMA|2026-12-23 02": {
+   "symbol": "ETH/USD",
+   "dir": 1,
+   "qty": 8.541363,
+   "price": 1517.997677689,
+   "stop": 1488.79,
+   "bot": "Cripto4h EMA",
+   "mkt": "ETH",
+   "risk_usd": 249.19,
+   "opened": "2026-12-23T04:09:48.091555+00:00",
+   "stop_id": null
   }
  },
  "closed": [
