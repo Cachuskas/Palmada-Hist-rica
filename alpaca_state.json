@@ -25,18 +25,6 @@
    "opened": "2026-12-19T01:20:40.371751+00:00",
    "stop_id": null
   },
-  "SOL|Tortuga|2026-12-20 12": {
-   "symbol": "SOL/USD",
-   "dir": 1,
-   "qty": 61.985865,
-   "price": 60.132250611,
-   "stop": 58.12,
-   "bot": "Cripto4h Tortuga",
-   "mkt": "SOL",
-   "risk_usd": 124.72,
-   "opened": "2026-12-20T17:17:15.154607+00:00",
-   "stop_id": null
-  },
   "IBEX 35|2026-12-18": {
    "symbol": "EWP",
    "dir": 1,
@@ -90,11 +78,26 @@
    "close": 1505.938,
    "pnl": -319.82,
    "when": "2026-12-21T03:08:56.068413+00:00"
+  },
+  {
+   "symbol": "SOL/USD",
+   "dir": 1,
+   "qty": 61.985865,
+   "price": 60.132250611,
+   "stop": 58.12,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "SOL",
+   "risk_usd": 124.72,
+   "opened": "2026-12-20T17:17:15.154607+00:00",
+   "stop_id": null,
+   "kb": "SOL|Tortuga|2026-12-20 12",
+   "close": 58.885,
+   "pnl": -77.31,
+   "when": "2026-12-23T03:05:03.948913+00:00"
   }
  ],
  "miss": {
-  "ETH|Tortuga|2026-12-18 20": 1,
-  "SOL|Tortuga|2026-12-20 12": 1
+  "ETH|Tortuga|2026-12-18 20": 1
  },
  "skipped": [
   "SOL|52s|2026-12-16 12",
