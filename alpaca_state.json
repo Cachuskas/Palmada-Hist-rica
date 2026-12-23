@@ -13,18 +13,6 @@
    "opened": "2026-12-18T15:00:49.839177+00:00",
    "stop_id": "966a8149-fc3d-433f-8637-8dbed72eb425"
   },
-  "ETH|Tortuga|2026-12-18 20": {
-   "symbol": "ETH/USD",
-   "dir": 1,
-   "qty": 1.475745,
-   "price": 1546.4,
-   "stop": 1461.62,
-   "bot": "Cripto4h Tortuga",
-   "mkt": "ETH",
-   "risk_usd": 124.93,
-   "opened": "2026-12-19T01:20:40.371751+00:00",
-   "stop_id": null
-  },
   "IBEX 35|2026-12-18": {
    "symbol": "EWP",
    "dir": 1,
@@ -106,11 +94,25 @@
    "close": 58.885,
    "pnl": -77.31,
    "when": "2026-12-23T03:05:03.948913+00:00"
+  },
+  {
+   "symbol": "ETH/USD",
+   "dir": 1,
+   "qty": 1.475745,
+   "price": 1546.4,
+   "stop": 1461.62,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "ETH",
+   "risk_usd": 124.93,
+   "opened": "2026-12-19T01:20:40.371751+00:00",
+   "stop_id": null,
+   "kb": "ETH|Tortuga|2026-12-18 20",
+   "close": 1522.13,
+   "pnl": -35.82,
+   "when": "2026-12-23T05:09:21.854614+00:00"
   }
  ],
- "miss": {
-  "ETH|Tortuga|2026-12-18 20": 1
- },
+ "miss": {},
  "skipped": [
   "SOL|52s|2026-12-16 12",
   "S1 Ruptura ATR RR3 stop1|ETH/USDT|2026-12-22 08:00:00+00:00",
