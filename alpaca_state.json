@@ -60,6 +60,30 @@
    "risk_usd": 249.19,
    "opened": "2026-12-23T04:09:48.091555+00:00",
    "stop_id": null
+  },
+  "BTC|Tortuga|2026-12-24 12": {
+   "symbol": "BTC/USD",
+   "dir": 1,
+   "qty": 0.02041,
+   "price": 49488.72,
+   "stop": 47953.28,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "BTC",
+   "risk_usd": 31.34,
+   "opened": "2026-12-24T16:03:34.116160+00:00",
+   "stop_id": null
+  },
+  "ETH|Tortuga|2026-12-24 12": {
+   "symbol": "ETH/USD",
+   "dir": 1,
+   "qty": 0.600975,
+   "price": 1577.833,
+   "stop": 1525.66,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "ETH",
+   "risk_usd": 31.34,
+   "opened": "2026-12-24T16:03:34.116160+00:00",
+   "stop_id": null
   }
  },
  "closed": [
