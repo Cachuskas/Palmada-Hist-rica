@@ -25,18 +25,6 @@
    "opened": "2026-12-21T17:03:19.147540+00:00",
    "stop_id": "f7ee80a7-faec-4cf7-8b0f-bc55a445f32f"
   },
-  "BTC|Tortuga|2026-12-22 20": {
-   "symbol": "BTC/USD",
-   "dir": 1,
-   "qty": 0.063082,
-   "price": 47334.22,
-   "stop": 46841.07,
-   "bot": "Cripto4h Tortuga",
-   "mkt": "BTC",
-   "risk_usd": 31.17,
-   "opened": "2026-12-23T01:28:16.185797+00:00",
-   "stop_id": null
-  },
   "SOL|Tortuga|2026-12-22 20": {
    "symbol": "SOL/USD",
    "dir": 1,
@@ -47,18 +35,6 @@
    "mkt": "SOL",
    "risk_usd": 31.17,
    "opened": "2026-12-23T01:28:16.185797+00:00",
-   "stop_id": null
-  },
-  "ETH|EMA|2026-12-23 02": {
-   "symbol": "ETH/USD",
-   "dir": 1,
-   "qty": 8.541363,
-   "price": 1517.997677689,
-   "stop": 1488.79,
-   "bot": "Cripto4h EMA",
-   "mkt": "ETH",
-   "risk_usd": 249.19,
-   "opened": "2026-12-23T04:09:48.091555+00:00",
    "stop_id": null
   },
   "BTC|Tortuga|2026-12-24 12": {
@@ -84,6 +60,18 @@
    "risk_usd": 31.34,
    "opened": "2026-12-24T16:03:34.116160+00:00",
    "stop_id": null
+  },
+  "S&P 500|2026-12-22": {
+   "symbol": "SPY",
+   "dir": 1,
+   "qty": 19,
+   "price": 740.28,
+   "stop": 736.45,
+   "bot": "Soportes",
+   "mkt": "S&P 500",
+   "risk_usd": 75.24,
+   "opened": "2026-12-24T17:03:56.898438+00:00",
+   "stop_id": "4ee39b06-e1aa-4ca0-be52-755aa1abe895"
   }
  },
  "closed": [
@@ -134,6 +122,38 @@
    "close": 1522.13,
    "pnl": -35.82,
    "when": "2026-12-23T05:09:21.854614+00:00"
+  },
+  {
+   "symbol": "BTC/USD",
+   "dir": 1,
+   "qty": 0.063082,
+   "price": 47334.22,
+   "stop": 46841.07,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "BTC",
+   "risk_usd": 31.17,
+   "opened": "2026-12-23T01:28:16.185797+00:00",
+   "stop_id": null,
+   "kb": "BTC|Tortuga|2026-12-22 20",
+   "close": 49586.31,
+   "pnl": 142.07,
+   "when": "2026-12-24T17:03:56.898438+00:00"
+  },
+  {
+   "symbol": "ETH/USD",
+   "dir": 1,
+   "qty": 8.541363,
+   "price": 1517.997677689,
+   "stop": 1488.79,
+   "bot": "Cripto4h EMA",
+   "mkt": "ETH",
+   "risk_usd": 249.19,
+   "opened": "2026-12-23T04:09:48.091555+00:00",
+   "stop_id": null,
+   "kb": "ETH|EMA|2026-12-23 02",
+   "close": 1576.19,
+   "pnl": 497.04,
+   "when": "2026-12-24T17:03:56.898438+00:00"
   }
  ],
  "miss": {},
