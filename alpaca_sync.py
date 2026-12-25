@@ -147,6 +147,20 @@ def main():
                             api("DELETE", "/v2/orders/" + lot["stop_id"])
                         except Exception:  # noqa: BLE001
                             pass
+                qty_close = float(lot["qty"])
+                if qty_close > 0 and is_crypto(sym):
+                    # Alpaca cobra la comisión de la cripto en la propia moneda: hay algo menos de lo que se compró.
+                    # Se vende lo que de verdad hay (todo, si no queda otra operación abierta en esa moneda).
+                    pos = positions.get(sym.replace("/", "")) or positions.get(sym) or {}
+                    avail = float(pos.get("qty", 0) or 0)
+                    otras = any(l2["symbol"] == sym for k2, l2 in lots.items() if k2 != kb)
+                    qty_close = min(qty_close, avail) if otras else avail
+                    qty_close = float("%.9f" % qty_close)
+                    if pos:
+                        pos["qty"] = str(max(avail - qty_close, 0))
+                    if qty_close <= 0:
+                        why += " (en Alpaca ya no quedaba posición)"
+                lot["qty"] = qty_close
                 if float(lot["qty"]) > 0:
                     api("POST", "/v2/orders", {"symbol": sym, "qty": str(lot["qty"]),
                                                "side": "sell" if lot["dir"] == 1 else "buy", "type": "market",
