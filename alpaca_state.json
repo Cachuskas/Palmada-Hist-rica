@@ -84,6 +84,18 @@
    "risk_usd": 250.78,
    "opened": "2026-12-25T13:13:21.983932+00:00",
    "stop_id": null
+  },
+  "BTC|EMA|2026-12-25 17": {
+   "symbol": "BTC/USD",
+   "dir": 1,
+   "qty": 0.167867,
+   "price": 49468.495266086,
+   "stop": 47977.5,
+   "bot": "Cripto4h EMA",
+   "mkt": "BTC",
+   "risk_usd": 250.21,
+   "opened": "2026-12-25T19:03:49.658550+00:00",
+   "stop_id": null
   }
  },
  "closed": [
