@@ -72,6 +72,42 @@
    "risk_usd": 75.24,
    "opened": "2026-12-24T17:03:56.898438+00:00",
    "stop_id": "4ee39b06-e1aa-4ca0-be52-755aa1abe895"
+  },
+  "ETH|Tortuga|2026-12-25 08": {
+   "symbol": "ETH/USD",
+   "dir": 1,
+   "qty": 3.439074,
+   "price": 1589.9,
+   "stop": 1553.42,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "ETH",
+   "risk_usd": 125.39,
+   "opened": "2026-12-25T13:13:21.983932+00:00",
+   "stop_id": null
+  },
+  "SOL|Tortuga|2026-12-25 08": {
+   "symbol": "SOL/USD",
+   "dir": 1,
+   "qty": 59.065543,
+   "price": 61.655801677,
+   "stop": 59.53,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "SOL",
+   "risk_usd": 125.39,
+   "opened": "2026-12-25T13:13:21.983932+00:00",
+   "stop_id": null
+  },
+  "SOL|EMA|2026-12-25 11": {
+   "symbol": "SOL/USD",
+   "dir": 1,
+   "qty": 96.350714,
+   "price": 61.675789763,
+   "stop": 59.07,
+   "bot": "Cripto4h EMA",
+   "mkt": "SOL",
+   "risk_usd": 250.78,
+   "opened": "2026-12-25T13:13:21.983932+00:00",
+   "stop_id": null
   }
  },
  "closed": [
