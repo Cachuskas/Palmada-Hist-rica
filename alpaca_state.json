@@ -25,18 +25,6 @@
    "opened": "2026-12-21T17:03:19.147540+00:00",
    "stop_id": "f7ee80a7-faec-4cf7-8b0f-bc55a445f32f"
   },
-  "BTC|Tortuga|2026-12-24 12": {
-   "symbol": "BTC/USD",
-   "dir": 1,
-   "qty": 0.02041,
-   "price": 49488.72,
-   "stop": 47953.28,
-   "bot": "Cripto4h Tortuga",
-   "mkt": "BTC",
-   "risk_usd": 31.34,
-   "opened": "2026-12-24T16:03:34.116160+00:00",
-   "stop_id": null
-  },
   "S&P 500|2026-12-22": {
    "symbol": "SPY",
    "dir": 1,
@@ -48,18 +36,6 @@
    "risk_usd": 75.24,
    "opened": "2026-12-24T17:03:56.898438+00:00",
    "stop_id": "4ee39b06-e1aa-4ca0-be52-755aa1abe895"
-  },
-  "SOL|Tortuga|2026-12-25 08": {
-   "symbol": "SOL/USD",
-   "dir": 1,
-   "qty": 59.065543,
-   "price": 61.655801677,
-   "stop": 59.53,
-   "bot": "Cripto4h Tortuga",
-   "mkt": "SOL",
-   "risk_usd": 125.39,
-   "opened": "2026-12-25T13:13:21.983932+00:00",
-   "stop_id": null
   },
   "SOL|EMA|2026-12-25 11": {
    "symbol": "SOL/USD",
@@ -214,6 +190,38 @@
    "close": 1584.943,
    "pnl": -16.82,
    "when": "2026-12-25T22:53:58.302594+00:00"
+  },
+  {
+   "symbol": "BTC/USD",
+   "dir": 1,
+   "qty": 0.02041,
+   "price": 49488.72,
+   "stop": 47953.28,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "BTC",
+   "risk_usd": 31.34,
+   "opened": "2026-12-24T16:03:34.116160+00:00",
+   "stop_id": null,
+   "kb": "BTC|Tortuga|2026-12-24 12",
+   "close": 48915.512,
+   "pnl": -11.7,
+   "when": "2026-12-26T04:02:10.860789+00:00"
+  },
+  {
+   "symbol": "SOL/USD",
+   "dir": 1,
+   "qty": 59.065543,
+   "price": 61.655801677,
+   "stop": 59.53,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "SOL",
+   "risk_usd": 125.39,
+   "opened": "2026-12-25T13:13:21.983932+00:00",
+   "stop_id": null,
+   "kb": "SOL|Tortuga|2026-12-25 08",
+   "close": 59.76,
+   "pnl": -111.98,
+   "when": "2026-12-26T04:02:10.860789+00:00"
   }
  ],
  "miss": {},
