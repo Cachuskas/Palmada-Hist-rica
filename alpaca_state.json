@@ -36,6 +36,42 @@
    "risk_usd": 75.24,
    "opened": "2026-12-24T17:03:56.898438+00:00",
    "stop_id": "4ee39b06-e1aa-4ca0-be52-755aa1abe895"
+  },
+  "NASDAQ 100|2026-12-28": {
+   "symbol": "QQQ",
+   "dir": 1,
+   "qty": 42,
+   "price": 676.277143,
+   "stop": 671.91,
+   "bot": "Soportes",
+   "mkt": "NASDAQ 100",
+   "risk_usd": 186.8,
+   "opened": "2026-12-30T15:06:35.591067+00:00",
+   "stop_id": "2fe31d91-bb5e-4ac8-b3cd-a96f94e94748"
+  },
+  "AMAZON|2026-12-28": {
+   "symbol": "AMZN",
+   "dir": 1,
+   "qty": 90,
+   "price": 273.81,
+   "stop": 271.74,
+   "bot": "Soportes",
+   "mkt": "AMAZON",
+   "risk_usd": 186.8,
+   "opened": "2026-12-30T15:06:35.591067+00:00",
+   "stop_id": "b4d7aee9-09a8-478d-936d-ce14fb608f87"
+  },
+  "TESLA|2026-12-28": {
+   "symbol": "TSLA",
+   "dir": 1,
+   "qty": 18,
+   "price": 387.57,
+   "stop": 346.95,
+   "bot": "Rebotes RSI2",
+   "mkt": "TESLA",
+   "risk_usd": 747.18,
+   "opened": "2026-12-30T15:06:35.591067+00:00",
+   "stop_id": "733bff21-6059-4fe7-b723-dfc29aa30004"
   }
  },
  "closed": [
