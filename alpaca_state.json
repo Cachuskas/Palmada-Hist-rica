@@ -48,18 +48,6 @@
    "risk_usd": 747.18,
    "opened": "2026-12-30T15:06:35.591067+00:00",
    "stop_id": "733bff21-6059-4fe7-b723-dfc29aa30004"
-  },
-  "SOL|Tortuga|2026-12-31 12": {
-   "symbol": "SOL/USD",
-   "dir": 1,
-   "qty": 18.399725,
-   "price": 59.846465841,
-   "stop": 58.18,
-   "bot": "Cripto4h Tortuga",
-   "mkt": "SOL",
-   "risk_usd": 30.66,
-   "opened": "2026-12-31T16:03:09.895999+00:00",
-   "stop_id": null
   }
  },
  "closed": [
@@ -334,6 +322,22 @@
    "close": 59.731,
    "pnl": -292.99,
    "when": "2026-12-31T16:03:09.895999+00:00"
+  },
+  {
+   "symbol": "SOL/USD",
+   "dir": 1,
+   "qty": 18.359245605,
+   "price": 59.846465841,
+   "stop": 58.18,
+   "bot": "Cripto4h Tortuga",
+   "mkt": "SOL",
+   "risk_usd": 30.66,
+   "opened": "2026-12-31T16:03:09.895999+00:00",
+   "stop_id": null,
+   "kb": "SOL|Tortuga|2026-12-31 12",
+   "close": 59.3075,
+   "pnl": -9.9,
+   "when": "2026-12-31T20:57:08.563424+00:00"
   }
  ],
  "miss": {},
@@ -341,6 +345,8 @@
   "SOL|52s|2026-12-16 12",
   "S1 Ruptura ATR RR3 stop1|ETH/USDT|2026-12-22 08:00:00+00:00",
   "S2 Donchian+ATR RR3 stop3|ETH/USDT|2026-12-22 08:00:00+00:00",
-  "S4 Ruptura ATR RR3 stop3|ETH/USDT|2026-12-22 08:00:00+00:00"
+  "S4 Ruptura ATR RR3 stop3|ETH/USDT|2026-12-22 08:00:00+00:00",
+  "S1 Ruptura ATR RR3 stop1|BTC/USDT|2026-12-31 16:00:00+00:00",
+  "S4 Ruptura ATR RR3 stop3|BTC/USDT|2026-12-31 16:00:00+00:00"
  ]
 }
