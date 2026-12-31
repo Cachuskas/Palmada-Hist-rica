@@ -96,6 +96,18 @@
    "risk_usd": 30.91,
    "opened": "2026-12-31T04:12:02.757930+00:00",
    "stop_id": null
+  },
+  "SOL|EMA|2026-12-31 03": {
+   "symbol": "SOL/USD",
+   "dir": 1,
+   "qty": 181.98998,
+   "price": 61.344486991,
+   "stop": 59.98,
+   "bot": "Cripto4h EMA",
+   "mkt": "SOL",
+   "risk_usd": 247.24,
+   "opened": "2026-12-31T05:14:34.974124+00:00",
+   "stop_id": null
   }
  },
  "closed": [
